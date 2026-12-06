@@ -73,3 +73,7 @@ See [the V1 online prototype instructions](docs/v1_online.md).
 ## Local dashboard
 
 Double-click start_dashboard.bat or see [dashboard instructions](docs/dashboard.md).
+
+## V1.1 accuracy optimization
+
+See [V1.1 accuracy and online matrix audit](docs/v11_accuracy.md).

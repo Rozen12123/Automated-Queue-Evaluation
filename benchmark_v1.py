@@ -10,7 +10,14 @@ def compare(report,reference):
         for ident,expected in checks.items():
             got=actual.get(ident,"missing")
             details.append({"study_id":sid,"id":ident,"expected":expected,"actual":got,"match":expected==got})
-    return {"scope":reference.get("scope"),"matched":sum(r["match"] for r in details),"total":len(details),"details":details}
+    gate_details=[]
+    for sid,gates in reference.get("gate_reference",{}).items():
+        actual=studies.get(sid,{}).get("gates",{})
+        for gate,expected in gates.items():
+            got=actual.get(gate,"missing")
+            gate_details.append({"study_id":sid,"id":gate,"expected":expected,"actual":got,"match":expected==got})
+    return {"scope":reference.get("scope"),"matched":sum(r["match"] for r in details),"total":len(details),"details":details,
+            "gate_matched":sum(r["match"] for r in gate_details),"gate_total":len(gate_details),"gate_details":gate_details}
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
@@ -23,5 +30,6 @@ if __name__=="__main__":
     a.out.parent.mkdir(parents=True,exist_ok=True)
     with a.out.open("x",encoding="utf8") as f:json.dump(r,f,ensure_ascii=False,indent=2)
     print("Reference checks:",r["matched"],"/",r["total"])
-    for d in r["details"]:
+    print("Eligibility checks:",r["gate_matched"],"/",r["gate_total"])
+    for d in r["details"]+r["gate_details"]:
         if not d["match"]:print(d)

@@ -17,12 +17,13 @@ from concurrent.futures import ThreadPoolExecutor
 from online_workbench import BASE, DEMOS, Rows, fetch
 from research import MODEL, extract, verify, read_framework
 from v1_rules import RULES
+from accuracy_v11 import guard_positive, linked_literature, audit_matrices
 
-VERSION = "v1.0-online-prototype"
+VERSION = "v1.1-online-prototype"
 ALLOWED = {k for _,_,_,fields,_,_ in RULES for k in fields.split("|") if k}
 ALLOWED |= {"study id","study title","publications","total subjects","raw data file type(s)","study comments","project title","study summary","collection summary","sampleprep summary","ms comments","chromatography summary","flow gradient","storage conditions","collision energy","fragmentation method"}
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
-PLACEHOLDER = {"","-","na","n/a","none","not available","unknown","not reported","not applicable"}
+PLACEHOLDER = {"","-","na","n/a","none","not available","unknown","not reported","not applicable","no comment","no comments","unspecified"}
 
 
 def norm(s):
@@ -127,13 +128,16 @@ def audit_factors(sid,expected,fetcher=fetch):
 def evaluate(records):
     rows=[]
     for ident,kind,criterion,fields,pos,neg in RULES:
-        ev_yes=[]; ev_no=[]
+        ev_yes=[]; ev_no=[]; rejected=[]
         for rec in records:
             if rec["field"] not in fields.split("|"): continue
             for pattern,store in ((pos,ev_yes),(neg,ev_no)):
                 if not pattern: continue
-                m=re.search(pattern,rec["text"],re.I)
-                if m:
+                for m in re.finditer(pattern,rec["text"],re.I):
+                    guard=guard_positive(rec["field"],rec["text"],m,ident) if store is ev_yes else None
+                    if guard:
+                        rejected.append({"url":rec["url"],"field":rec["field"],"match":m.group(0)[:200],"reason":guard})
+                        continue
                     start=max(0,m.start()-90); end=min(len(rec["text"]),m.end()+130)
                     store.append({"url":rec["url"],"field":rec["field"],"scope":rec["scope"],
                                   "quote":rec["text"][start:end],"match":m.group(0),
@@ -144,13 +148,14 @@ def evaluate(records):
         elif ev_no: status="no"; reason="Explicit evidence matches negative rule"
         elif not fields: reason="Requires raw data, comparison, permission test or approved scientific threshold"
         # Never mark absolute suitability negative from mixed units; unknown if mixed.
+        if rejected and status=="unknown": reason="Context guard rejected ambiguous or negated evidence; review required"
         if ident=="E4.2" and ev_no:
             units=[r["text"] for r in records if r["field"]=="units"]
             if not all(re.search(neg,u,re.I) for u in units):
                 status="unknown";reason="Mixed or unrecognized measurement scales"
         rows.append({"id":ident,"parent":ident.split(".")[0],"kind":kind,"criterion":criterion,
                      "status":status,"score":1 if status=="yes" else 0 if status=="no" else None,
-                     "reason":reason,"evidence":ev_yes+ev_no,"model_candidates":[]})
+                     "reason":reason,"evidence":ev_yes+ev_no,"model_candidates":[],"rejected_matches":rejected})
     return rows
 
 
@@ -197,12 +202,18 @@ def model_followup(rows,records,model,max_calls):
         selected=[]
         fields={f for r in group for f in rules[r["id"]][3].split("|") if f}
         # Short bounded excerpts, no sample-level data or external LLM.
-        sources=[rec for rec in records if rec["field"] in fields]
+        sources=[rec for rec in records if rec["field"] in fields or rec["field"]=="article methods"]
+        terms={"C5":r"MS/MS|MS2|tandem|fragmentation|collision energy","D1":r"pooled|quality control|\bQC\b","D3":r"\bRSD\b|\bCV\b|coefficient of variation|precision","D4":r"drift|calibration|stability","D5":r"missing|detected|detection","E2":r"identif|annotation|MSI","E3":r"library|standard|spectral"}
+        patterns=[terms.get(r["parent"],r"(?!)") for r in group]
+        def relevance(rec):return sum(bool(re.search(p,rec["text"],re.I)) for p in patterns)
+        sources.sort(key=relevance,reverse=True)
         pages=[];lookup={}
         remaining=6500
         for i,rec in enumerate(sources,1):
             if remaining<=0:break
-            txt=rec["text"][:min(2000,remaining)]
+            hit=next((m for pattern in patterns if (m:=re.search(pattern,rec["text"],re.I))),None)
+            start_at=max(0,hit.start()-450) if hit else 0
+            txt=rec["text"][start_at:start_at+min(2000,remaining)]
             if not txt:continue
             pid=f"field{i}"
             pages.append({"source_id":pid,"page":1,"text":txt})
@@ -261,15 +272,38 @@ def run(sid,framework,model,max_calls,fetcher=fetch):
     # One automatic supplemental search when at least one online-documentation check is unresolved.
     extra=[];follow={"status":"not_needed"}
     if any(r["kind"]=="documentation" and r["status"]=="unknown" for r in rows):
-        extra,follow=supplement(summary.get("study_title"),records,fetcher)
+        extra,follow=linked_literature(sid,summary.get("study_title"),records)
+        if not extra:
+            fallback,fallback_log=supplement(summary.get("study_title"),records,fetcher)
+            extra=fallback
+            follow["fallback"]=fallback_log
+            if fallback:follow["url"]=fallback_log.get("url")
     # A title match is not sample-level identity verification. Keep supplemental matches as candidates.
     if extra:
-        for orig,new in zip(rows,evaluate(records+extra)):
+        # Only use linked publication paragraphs as candidates, never silently score them.
+        mapped=[]
+        for item in extra:
+            if item["field"]=="article methods":
+                for f in ("ms comments","sampleprep summary","collection summary","abstract"):
+                    mapped.append(dict(item,field=f,publication_candidate=True))
+            else:mapped.append(item)
+        for orig,new in zip(rows,evaluate(mapped)):
             if orig["status"]=="unknown" and new["status"]!="unknown":
                 for e in new["evidence"]:
-                    if e["field"]=="abstract":
-                        orig["model_candidates"].append(dict(e,status="publication_link_review_required",value=e["match"]))
+                    if e.get("scope") and ("article explicitly links" in e["scope"] or e["field"]=="abstract"):
+                        candidate=dict(e,status="publication_link_review_required",value=e["match"])
+                        if candidate not in orig["model_candidates"]:orig["model_candidates"].append(candidate)
     mlog=model_followup(rows,records+extra,model,max_calls) if max_calls else []
+    matrices=audit_matrices(sid,records)
+    # Descriptive measurement metrics do not imply approved scientific quality thresholds.
+    for ident in ("D3.2","D5.2"):
+        row=next(r for r in rows if r["id"]==ident)
+        for m in matrices:
+            key="qc_median_rsd_percent" if ident=="D3.2" else "missing_percent"
+            if m.get("status")=="computed" and m.get(key) is not None:
+                row["model_candidates"].append({"value":str(m[key])+"%","url":m["url"],"field":key,
+                    "scope":m["scope"],"quote":json.dumps({k:v for k,v in m.items() if k not in ("sha256",)}),
+                    "status":"computed_descriptive_metric_threshold_unapproved"})
     by_parent={}
     for r in rows:by_parent.setdefault(r["parent"],[]).append(r)
     parents=[]
@@ -286,7 +320,7 @@ def run(sid,framework,model,max_calls,fetcher=fetch):
     gates={"human":gate("species",r"^(homo sapiens|human)$"),"blood":gate("sample source",r"\b(blood|plasma|serum)\b"),"lcms":gate("analysis_type",r"LC[- ]?MS")}
     return {"study_id":sid,"title":summary.get("study_title"),"repository_sample_count":summary.get("number_of_samples"),
             "gates":gates,"parents":parents,"checks":rows,"scores":score(rows),"initial_scores":initial,
-            "fetch_log":logs,"factor_audit":factors,"follow_up":follow,"llm_log":mlog,
+            "fetch_log":logs,"factor_audit":factors,"matrix_audit":matrices,"follow_up":follow,"llm_log":mlog,
             "raw_files_downloaded":0,"seconds":round(time.monotonic()-start,3)}
 
 
@@ -303,9 +337,13 @@ def export(report,path):
     parents.append(["Study ID","ID","Dimension","Indicator","Atomic checks","Yes","No","Unknown"])
     candidates=w.create_sheet("Follow-up evidence")
     candidates.append(["Study ID","Atomic ID","Candidate value","Evidence URL","Field","Quote","Review status"])
+    matrix=w.create_sheet("Processed matrix audit")
+    matrix.append(["Study ID","Analysis ID","Status","Rows","Features","Missing %","Zero %","Pooled QC rows","QC RSD features","Median QC RSD %","Scope / reason","URL"])
     audit=w.create_sheet("Factor audit")
     audit.append(["Study ID","Endpoint status","Rows","Expected samples","Unique repository IDs","Unique local IDs","Raw mapping fields","Pooled QC labels","Mapping check","Endpoint"])
     for s in report["studies"]:
+        for m in s.get("matrix_audit",[]):
+            matrix.append([s["study_id"],m.get("analysis_id"),m.get("status"),m.get("rows"),m.get("features"),m.get("missing_percent"),m.get("zero_percent"),m.get("matched_pooled_qc_rows"),m.get("qc_rsd_feature_count"),m.get("qc_median_rsd_percent"),m.get("scope") or m.get("reason"),m.get("url")])
         f=s.get("factor_audit",{}); c=f.get("counts",{})
         audit.append([s["study_id"],f.get("status"),c.get("rows"),c.get("expected_repository_sample_count"),
                       c.get("unique_repository_ids"),c.get("unique_local_ids"),c.get("nonempty_raw_mapping_fields"),
@@ -320,7 +358,7 @@ def export(report,path):
             checks.append([s["study_id"],r["parent"],r["id"],r["kind"],r["criterion"],r["status"],r["score"],r["reason"],e.get("url"),e.get("field"),e.get("quote"),len(r["model_candidates"])])
         for p in s["parents"]:
             parents.append([s["study_id"],p["id"],p["dimension"],p["name"],p["atomic_checks"],p["yes"],p["no"],p["unknown"]])
-    for sheet,widths in [(summary,[15,58,38,18,10,10,12,14,16,14,14,12]),(checks,[15,12,14,18,52,12,10,52,52,23,72,15]),(parents,[15,12,28,36,15,10,10,12]),(candidates,[15,14,50,55,24,75,35]),(audit,[15,17,12,18,22,18,22,20,16,65])]:
+    for sheet,widths in [(summary,[15,58,38,18,10,10,12,14,16,14,14,12]),(checks,[15,12,14,18,52,12,10,52,52,23,72,15]),(parents,[15,12,28,36,15,10,10,12]),(candidates,[15,14,50,55,24,75,35]),(audit,[15,17,12,18,22,18,22,20,16,65]),(matrix,[15,15,22,12,12,15,15,18,18,18,75,65])]:
         for cell in sheet[1]:
             cell.fill=PatternFill("solid",fgColor="244A70");cell.font=Font(bold=True,color="FFFFFF")
         for i,width in enumerate(widths,1):sheet.column_dimensions[sheet.cell(1,i).column_letter].width=width
@@ -361,8 +399,8 @@ def main():
                 "Quality checks requiring raw data or approved thresholds remain unknown.",
                 "Unknown is not zero; score bounds reflect unknown conditions.",
                 "A title-matched article and LLM quotes are candidates requiring semantic/identity review.",
-                "No raw files or abundance matrices downloaded; factors analyzed in memory and aggregate counts exported. No automated ranking on unvalidated weights.",
-                "Regex matches are provisional; manual reference benchmark is still required."]}
+                "No original spectra downloaded. Bounded processed tables and factors are read in memory, aggregate results only. No automated ranking on unvalidated weights.",
+                "Regex matches with context guards remain provisional; publication candidates are not automatic scores. Manual reference benchmark is still required."]}
     export(report,a.out)
     print("Saved",a.out,a.out.with_suffix(".xlsx"),"seconds",report["elapsed_seconds"],flush=True)
 

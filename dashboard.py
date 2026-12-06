@@ -41,7 +41,7 @@ def report_files():
         if not re.fullmatch(r"[A-Za-z0-9_-]+",p.stem):continue
         try:
             r=json.loads(p.read_text(encoding="utf8"))
-            if not str(r.get("version","")).startswith("v1.0") or not r.get("studies"):continue
+            if not str(r.get("version","")).startswith(("v1.0","v1.1")) or not r.get("studies"):continue
             if not p.with_suffix(".html").exists() or not p.with_suffix(".csv").exists():generate(p)
             found.append((p.stem,r.get("created_at"),len(r["studies"])))
         except (OSError,ValueError,KeyError,TypeError,AttributeError):continue
@@ -128,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             # Serve only outputs that belong to a verified V1 JSON report.
             try:
                 report=json.loads(file.with_suffix(".json").read_text(encoding="utf8"))
-                if not str(report.get("version","")).startswith("v1.0"):raise ValueError("Not V1")
+                if not str(report.get("version","")).startswith(("v1.0","v1.1")):raise ValueError("Not V1")
                 if not file.is_file():raise FileNotFoundError()
                 mime={".html":"text/html; charset=utf-8",".csv":"text/csv; charset=utf-8",".json":"application/json; charset=utf-8",".xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[file.suffix]
                 self.send_bytes(200,file.read_bytes(),mime,None if file.suffix==".html" else filename)
