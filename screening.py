@@ -11,15 +11,17 @@ from pathlib import Path
 from pipeline_v1 import collect, evaluate, audit_factors
 from accuracy_v11 import audit_matrices
 from dashboard_report import e, link, page, csvsafe
+from screening_view import project, render_compact
+from research import read_framework
 
-VERSION="v1.2-screening"
+VERSION="v1.2.1-screening"
 BASE="https://www.metabolomicsworkbench.org"
 DEMOS=["ST002773","ST001430","ST002351","ST002331","ST000763","ST002081"]
 STATES={"reported":"已报告","verified":"已核查","absent":"明确无","unknown":"未知","not_applicable":"不适用"}
 LABELS={"population":"人群描述","participants":"研究人数","matrix":"样本基质","sampling":"采样时间/条件","followup":"随访或重复采样","instrument":"仪器型号","column":"色谱柱","ms1":"MS1/全扫描描述","ms2":"MS/MS采集描述","fragmentation":"碎裂条件","raw_listing":"原始数据登记","raw_format":"原始文件格式","raw_access":"原始文件实际访问","raw_ms2":"实际MS2谱图","mapping":"样本-文件映射字段","factor":"样本/分组元数据","processed":"数值测量表","relative":"相对信号单位","absolute":"绝对浓度/校准证据","qc":"混合QC描述/标签","blank":"空白样本描述","annotation":"化学鉴定证据","outcome":"健康结局测量描述"}
 
 
-def profile(sid,records,logs,summary,factors,matrices):
+def profile(sid,records,logs,summary,factors,matrices,framework=None):
     url=BASE+"/data/DRCCMetadata.php?Mode=Study&StudyID="+sid
     rest=BASE+"/rest/study/study_id/"+sid+"/"
     rows={x["id"]:x for x in evaluate(records)}
@@ -104,10 +106,11 @@ def profile(sid,records,logs,summary,factors,matrices):
             "population_excerpt":next(iter(values("collection summary")),next(iter(values("study summary")),""))[:650],
             "population_url":url,"units":units,"license":values("license"),"gates":gates,"eligibility":eligibility,
             "resources":resources,"capabilities":capabilities,"ready":ready,"pending":pending,
-            "factor_audit":factors,"matrix_audit":matrices,"fetch_log":logs}
+            "factor_audit":factors,"matrix_audit":matrices,"fetch_log":logs,
+            "original_indicators":project(framework,rows,resources,matrices) if framework else []}
 
 
-def inspect_study(sid,fetcher=None,do_matrices=True):
+def inspect_study(sid,fetcher=None,do_matrices=True,framework=None):
     if fetcher is None:
         records,logs,summary=collect(sid)
         factors=audit_factors(sid,summary.get("number_of_samples"))
@@ -116,7 +119,7 @@ def inspect_study(sid,fetcher=None,do_matrices=True):
         records,logs,summary=collect(sid,fetcher)
         factors=audit_factors(sid,summary.get("number_of_samples"),fetcher)
         matrices=audit_matrices(sid,records,fetcher) if do_matrices else []
-    return profile(sid,records,logs,summary,factors,matrices)
+    return profile(sid,records,logs,summary,factors,matrices,framework)
 
 
 def status_html(x):
@@ -133,6 +136,7 @@ def resource_cell(x):
 
 
 def render(report,stem):
+    if report.get("framework"):return render_compact(report,stem)
     studies=report["studies"]
     ready=sum(s["eligibility"]=="in_scope" for s in studies)
     numeric=sum(s["resources"]["processed"]["status"]=="verified" for s in studies)
@@ -198,6 +202,14 @@ def export(report,path):
         for c in s["capabilities"]:
             cc.append([s["study_id"],c["name"],c["state"],c["reason"],s["study_url"]])
             x=cc.cell(cc.max_row,5);x.hyperlink=s["study_url"];x.style="Hyperlink"
+    if report.get("framework"):
+        original=w.create_sheet("38 original indicators")
+        original.append(["Study ID","ID","Dimension","Original indicator","Evidence state","Further evaluation","Source URL","Evidence"])
+        for study in report["studies"]:
+            for item in study["original_indicators"]:
+                ev=item["evidence"][0] if item["evidence"] else {}
+                original.append([study["study_id"],item["id"],item["dimension"],item["name"],item["state"],"yes" if item["deferred"] else "",ev.get("url"),ev.get("quote")])
+                if ev.get("url"):c=original.cell(original.max_row,7);c.hyperlink=ev["url"];c.style="Hyperlink"
     for sheet in w:
         for c in sheet[1]:c.fill=PatternFill("solid",fgColor="244A70");c.font=Font(color="FFFFFF",bold=True)
         sheet.freeze_panes="B2";sheet.auto_filter.ref=sheet.dimensions
@@ -218,17 +230,21 @@ def main():
     p.add_argument("--studies",nargs="+",default=DEMOS)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--metadata-only",action="store_true")
+    p.add_argument("--framework",type=Path,default=Path(__file__).resolve().parent/"inputs/framework_sheet2_snapshot.xlsx")
     a=p.parse_args()
     ids=list(dict.fromkeys(a.studies))
     if not 1<=len(ids)<=10 or any(not re.fullmatch(r"ST\d{6}",x) for x in ids) or a.out.suffix!=".json":p.error("1-10 Study IDs and a new .json path required")
+    framework,_=read_framework(a.framework)
+    from v1_rules import RULES
+    if len(framework)!=38 or {r["id"] for r in framework}!={r[0].split(".")[0] for r in RULES}:p.error("Framework must match the 38 original indicator IDs")
     start=time.monotonic()
     # Two concurrent studies, each with bounded endpoint concurrency.
     with ThreadPoolExecutor(max_workers=2) as pool:
         studies=[]
-        for s in pool.map(lambda sid:inspect_study(sid,do_matrices=not a.metadata_only),ids):
+        for s in pool.map(lambda sid:inspect_study(sid,do_matrices=not a.metadata_only,framework=framework),ids):
             studies.append(s)
             print(s["study_id"],json.dumps({"eligibility":s["eligibility"],"processed":s["resources"]["processed"]["status"],"ready":s["ready"]},ensure_ascii=False),flush=True)
-    report={"version":VERSION,"created_at":datetime.now(timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,3),"studies":studies,
+    report={"version":VERSION,"created_at":datetime.now(timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,3),"studies":studies,"framework":framework,
             "limitations":["No scientific quality scoring","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery"]}
     print("Saved",export(report,a.out),"seconds",report["elapsed_seconds"],flush=True)
 
