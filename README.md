@@ -53,3 +53,15 @@ Run Ollama locally with the installed model `qwen3.5:9b` (default endpoint http:
 The workbook must have a Sheet2 with indicator ID, dimension and name in columns A-C; numbered rows are read, unnumbered notes are logged. The optional rules JSON maps indicator IDs to explicit extraction instructions (e.g. {"A1":"Extract only explicitly stated facts about the study question."}). Use a new output name each time. This command also writes an .xlsx evidence report.
 
 Current scope: up to 8 selected indicators and a text-based PDF/TXT excerpt of at most 10,000 characters, one local model request per run. The program validates indicator IDs and checks that evidence quotes occur verbatim on the referenced page; it distinguishes unknown, invalid/missing and reported evidence. Quote matching is not a semantic entailment test. All quality assessments remain not_evaluated. No OCR, automatic web search, mass spectrometry raw-file parsing, final quality scoring or external cohort benchmark yet. Real research inputs, rules and generated reports remain untracked. Model tests require a running local Ollama; unit tests do not.
+
+## Online Metabolomics Workbench screening
+
+Run without local papers, raw files or a model API key:
+
+```powershell
+.\.venv\Scripts\python.exe online_workbench.py --studies ST002773 ST001430 ST002351 --out outputs/workbench_run.json
+```
+
+The program queries public summary, analysis, source REST endpoints and the study metadata HTML page in memory. It writes a JSON assessment only. It does not download raw spectra or abundance matrices. Study ID identifies a deposited study, not necessarily the entire parent cohort. The repository sample count is distinct from the number of participants.
+
+The preliminary equal-weight rubric uses three eligibility gates (human, blood, LC-MS) and nine checks (C1, C2, C5, D1, D2, D3, D6, E4, F1). Each scored check has 0/1/2 points; unknown is null, not 0. Report both coverage and the possible score interval under unknown checks; do not rank solely by lower bound. D3 remains unknown because this implementation does not measure QC precision. E4 checks suitability for absolute-concentration mapping, not scientific validity of relative-intensity studies. F1 gives only partial credit for a repository listing, not verified access or permission. C5 gives only partial credit for reported fragmentation/MS/MS evidence, never proof of actual scans. The provisional screening rubric has not been scientifically calibrated; it is not a validated quality score. Keyword rules are intentionally conservative and still require review. No LLM is necessary for the first online screening; the previous local Qwen extraction module remains separate.
