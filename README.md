@@ -33,3 +33,23 @@ python -m venv .venv
 ## Privacy
 
 本仓库为公开仓库。只提交代码、公开文档和合成测试数据；不提交 API 密钥、真实队列资料、原始质谱文件或人工基准。gitignore 不是完整的隐私控制，提交前务必检查 git status 和 git diff --cached。未经授权不要将内部资料发送至外部模型服务。
+
+## V0.1-local-extraction: local LLM proof of concept
+
+Install the tested dependencies inside the project virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Run Ollama locally with the installed model `qwen3.5:9b` (default endpoint http://127.0.0.1:11434). No cloud model or key is needed.
+
+```powershell
+.\.venv\Scripts\python.exe research.py --framework inputs/framework.xlsx --document inputs/methods.pdf --cohort "Example" --ids A1 --rules inputs/rules.json --out outputs/run01.json
+```
+
+The workbook must have a Sheet2 with indicator ID, dimension and name in columns A-C; numbered rows are read, unnumbered notes are logged. The optional rules JSON maps indicator IDs to explicit extraction instructions (e.g. {"A1":"Extract only explicitly stated facts about the study question."}). Use a new output name each time. This command also writes an .xlsx evidence report.
+
+Current scope: up to 8 selected indicators and a text-based PDF/TXT excerpt of at most 10,000 characters, one local model request per run. The program validates indicator IDs and checks that evidence quotes occur verbatim on the referenced page; it distinguishes unknown, invalid/missing and reported evidence. Quote matching is not a semantic entailment test. All quality assessments remain not_evaluated. No OCR, automatic web search, mass spectrometry raw-file parsing, final quality scoring or external cohort benchmark yet. Real research inputs, rules and generated reports remain untracked. Model tests require a running local Ollama; unit tests do not.
