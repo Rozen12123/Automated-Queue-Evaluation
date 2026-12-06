@@ -89,7 +89,7 @@ def render_report(report,stem,available=()):
     rows=[]
     for s in studies:
         for k,d in s["scores"].items():
-            rows.append([e(s["study_id"]),e(KINDS.get(k,k)),e(d["yes"]),e(d["no"]),e(d["unknown"]),pct(d["coverage_percent"]),("?" if k=="documentation" else pct(d["known_only_percent"])),pct(d["lower_bound_percent"])+" – "+pct(d["upper_bound_percent"])])
+            rows.append([e(s["study_id"]),e(KINDS.get(k,k)),e(d["yes"]),e(d["no"]),e(d["unknown"]),pct(d["coverage_percent"]),("—" if k=="documentation" else pct(d["known_only_percent"])),pct(d["lower_bound_percent"])+" – "+pct(d["upper_bound_percent"])])
     content+='<section class="panel"><h2>研究间对比</h2>'+legend+table(["Study ID","评价类型","满足","不满足","未知","覆盖率","已知项得分","可能区间"],rows)+'</section>'
     opts=''.join(f'<option value="{e(s["study_id"])}">{e(s["study_id"])} — {e(s.get("title"))}</option>' for s in studies)
     content+=f'<section class="panel no-print"><h2>逐研究查看</h2><div class="toolbar"><label for="study-select">研究</label><select id="study-select">{opts}</select><label for="status-filter">状态</label><select id="status-filter"><option value="">全部</option><option value="yes">满足</option><option value="no">不满足</option><option value="unknown">未知</option><option value="na">不适用</option></select><label for="kind-filter">类型</label><select id="kind-filter"><option value="">全部</option>'+''.join(f'<option value="{k}">{v}</option>' for k,v in KINDS.items())+'</select><input id="search" type="text" placeholder="搜索 ID、指标、证据…"></div><small id="result-count" aria-live="polite"></small></section>'
@@ -120,8 +120,8 @@ def render_report(report,stem,available=()):
         content+=f'<section class="panel"><h2>在线样本映射核查</h2><p>{link(f.get("url"),"查看 factors API ↗")} · {e(f.get("status"))} · {e(f.get("mapping_status"))}</p>'+table(["统计项目","计数"],[[e(k),e(v)] for k,v in c.items()])+'<p class="note">此处是元数据字段完整性核查，不是原始文件实际访问或谱图内容验证。混合QC标签计数为0不代表不存在QC。</p></section>'
         matrix=s.get("matrix_audit",[])
         if matrix:
-            content+='<section class="panel"><h2>??????????????</h2><p class="note">???????????????????????????QC RSD?????????????????</p>'
-            content+=table(["Analysis ID","??","???","???","???","???","??QC?","QC RSD???","QC RSD???","??/??"],[[e(m.get("analysis_id")),e(m.get("status")),e(m.get("rows")),e(m.get("features")),pct(m.get("missing_percent")),pct(m.get("zero_percent")),e(m.get("matched_pooled_qc_rows")),e(m.get("qc_rsd_feature_count")),pct(m.get("qc_median_rsd_percent")),link(m.get("url"),"??? ?")+"<br>"+e(m.get("scope") or m.get("reason"))] for m in matrix])
+            content+='<section class="panel"><h2>在线测量表质量统计（描述性）</h2><p class="note">仅展示实际读取并核验的测量表统计；零值与缺失分开，QC RSD不自动转换为质量分。</p>'
+            content+=table(["Analysis ID","状态","样本数","特征数","缺失率","零值率","混合QC数","QC RSD特征数","QC RSD中位数","来源/范围"],[[e(m.get("analysis_id")),e(m.get("status")),e(m.get("rows")),e(m.get("features")),pct(m.get("missing_percent")),pct(m.get("zero_percent")),e(m.get("matched_pooled_qc_rows")),e(m.get("qc_rsd_feature_count")),pct(m.get("qc_median_rsd_percent")),link(m.get("url"),"测量表 ↗")+"<br>"+e(m.get("scope") or m.get("reason"))] for m in matrix])
             content+='</section>'
         follow=s.get("follow_up",{})
         candidate_count=sum(len(r.get("model_candidates",[])) for r in s["checks"])

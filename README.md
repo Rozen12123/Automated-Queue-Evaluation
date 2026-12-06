@@ -77,3 +77,7 @@ Double-click start_dashboard.bat or see [dashboard instructions](docs/dashboard.
 ## V1.1 accuracy optimization
 
 See [V1.1 accuracy and online matrix audit](docs/v11_accuracy.md).
+
+## V1.2 availability-first screening
+
+The local dashboard now defaults to [dataset screening](docs/screening.md); detailed evaluation remains available.
