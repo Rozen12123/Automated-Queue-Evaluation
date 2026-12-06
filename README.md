@@ -81,3 +81,7 @@ See [V1.1 accuracy and online matrix audit](docs/v11_accuracy.md).
 ## V1.2 availability-first screening
 
 The local dashboard now defaults to [dataset screening](docs/screening.md); detailed evaluation remains available.
+
+## V2 cross-repository discovery preview
+
+Launch start_v2.bat (port 8766). See [V2 discovery, evaluation and report](docs/v2_discovery.md). V1 is preserved at release v1.0.0.
