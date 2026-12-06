@@ -52,6 +52,9 @@ def individual_dimensions(s):
         body+=f'<tr><td><b>{e(d["id"]+" "+d["short"])}</b></td><td>{dim_bar(d)}<small>1:{c["1"]} · 0:{c["0"]} · Unknown:{c["Unknown"]} · N/A:{c["N/A"]}</small></td><td>{e(label)}</td><td><small>{e(d["focus"])}；{e(d["limit"])}</small></td></tr>'
     return body+'</tbody></table>'
 def render(report,stem):
+    if str(report.get("version","")).startswith("v2.2"):
+        from v22_report_view import report_view
+        return report_view(report,stem)
     ss=report["studies"];fw=report["framework"];logs=report["sources"];n=len(ss);required=report["required"]
     verified=sum(s["verification_level"]=="primary_metadata" for s in ss);numeric=sum(s["resources"]["processed"]["status"]=="verified" for s in ss)
     ok=sum(x["status"]=="ok" for x in logs)
@@ -140,6 +143,23 @@ def export(report,path):
             c=d["counts"];dimsheet.append([study["study_id"],d["id"],d["name"],c["1"],c["0"],c["Unknown"],c["N/A"],d["applicable"],d["known"],d["coverage"],d["assessment"],d["limit"]])
     sh3=w.create_sheet("Source audit");sh3.append(["Source","Status","Reported hits","Matched in response","Selected","URL","Reason"])
     for x in report["sources"]:sh3.append([x.get(k) for k in ("source","status","reported_hits","matched_in_response","selected","url","reason")])
+    if str(report.get("version","")).startswith("v2.2"):
+        evsheet=w.create_sheet("Evidence and links")
+        evsheet.append(["Study ID","Indicator","Status","Evidence level","Field","Scope","Source URL","Quote"])
+        for study in ss:
+            for item in study["original_indicators"]:
+                for v in item["evidence"]:
+                    evsheet.append([study["study_id"],item["id"],item["status"],item.get("evidence_level"),v.get("field"),v.get("scope"),v.get("url"),v.get("quote")])
+                    if v.get("url"):evsheet.cell(evsheet.max_row,7).hyperlink=v["url"];evsheet.cell(evsheet.max_row,7).style="Hyperlink"
+            for v in study.get("linked_datasets",[])+study.get("linked_articles",[]):
+                evsheet.append([study["study_id"],"linked record",None,None,v.get("id") or v.get("doi"),v.get("scope") or v.get("relation"),v.get("url"),v.get("evidence") or v.get("title")])
+                if v.get("url"):evsheet.cell(evsheet.max_row,7).hyperlink=v["url"];evsheet.cell(evsheet.max_row,7).style="Hyperlink"
+        ms=w.create_sheet("Numeric audit")
+        ms.append(["Study ID","Analysis","Status","Rows","Features","Missing %","Zero %","QC median RSD %","Scope","Source URL"])
+        for study in ss:
+            for m in study["matrix_audit"]:
+                ms.append([study["study_id"]]+[m.get(k) for k in ("analysis_id","status","rows","features","missing_percent","zero_percent","qc_median_rsd_percent","scope","url")])
+                if m.get("url"):ms.cell(ms.max_row,10).hyperlink=m["url"];ms.cell(ms.max_row,10).style="Hyperlink"
     for sh in w:
         for c in sh[1]:c.fill=PatternFill("solid",fgColor="244A70");c.font=Font(bold=True,color="FFFFFF")
         sh.freeze_panes="B2";sh.auto_filter.ref=sh.dimensions

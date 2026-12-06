@@ -89,3 +89,7 @@ Launch start_v2.bat (port 8766). See [V2 discovery, evaluation and report](docs/
 ## V2.1 dimension-specific evaluation
 
 See [V2.1 dimension methodology and validation](docs/v21_dimensions.md).
+
+## V2.2 scoped evidence and simplified reports
+
+See [V2.2 methodology and validation](docs/v22_evidence.md).

@@ -12,8 +12,9 @@ from screening import profile
 from research import read_framework
 from v1_rules import RULES
 from v2_dimensions import apply_checks, dimension_summary
+from v22_evidence import linked_sources, refine
 
-VERSION="v2.1-dimension-screening"
+VERSION="v2.2-evidence-screening"
 ROOT=Path(__file__).resolve().parent
 # Operational availability questions, not replacements for original indicator names.
 CRITERIA={
@@ -99,7 +100,7 @@ def assess(framework,records,p):
                 status="N/A";reason="明确为NMR检测，不适用MS采集指标。"
                 ev=[{"url":r["url"],"quote":r["text"],"field":r["field"],"scope":r.get("scope")} for r in records if r["field"]=="analysis_type"]
         result.append({"id":i,"dimension":f["dimension"],"name":f["question"],"criterion":criterion,"status":status,"score":int(status) if status in ("0","1") else None,"reason":reason,"evidence":ev[:12]})
-    return apply_checks(result,records,p)
+    return refine(apply_checks(result,records,p),records,p)
 
 def record(field,text,url,scope=None):
     t=clean(text,5000)
@@ -244,9 +245,14 @@ def inspect(c,framework,required,do_matrices=True):
         else:rr,logs,summary=generic(c)
     except (OSError,ValueError,KeyError,TypeError,AttributeError) as ex:
         logs.append({"url":c["url"],"status":"error","error":type(ex).__name__,"reason":str(ex)[:160]})
+    try:
+        extra,links,articles,enrich_logs=linked_sources(sid,rr) if level=="primary_metadata" else ([],[],[],[])
+    except (OSError,ValueError,TypeError,AttributeError,KeyError) as ex:
+        extra,links,articles,enrich_logs=[],[],[],[{"url":c["url"],"status":"error","scope":"supplementary evidence; native record retained","error":type(ex).__name__}]
+    rr+=extra;logs+=enrich_logs
     # Never use Workbench-specific fabricated URLs in cross-repository reports.
     p=profile(sid,rr,logs,summary,factors,matrices)
-    p.update(study_url=c["url"],title=summary.get("study_title") or c["title"],repository=repo,discovery=c,verification_level=level,file_inventory=inventory,access_type="controlled_catalog" if repo in ("ega","dbgap") else "unverified")
+    p.update(study_url=c["url"],title=summary.get("study_title") or c["title"],repository=repo,discovery=c,verification_level=level,file_inventory=inventory,linked_datasets=links,linked_articles=articles,access_type="controlled_catalog" if repo in ("ega","dbgap") else "unverified")
     if repo!="workbench":
         p.update(summary_url=c["url"],analysis_url=c["url"],factors_url=c["url"],population_url=c["url"])
         p["ready"]=["已找到数据集记录"] if c["title"]!=sid else []
@@ -284,13 +290,13 @@ def run(query,sources,limit,required,explicit,framework,do_matrices=True,progres
             p=profile(c["id"],[],[],{}, {},[])
             p.update(title=c["title"],study_url=c["url"],summary_url=c["url"],analysis_url=c["url"],factors_url=c["url"],repository=c["repository"],discovery=c,verification_level="error",eligibility="review",gates={k:"unknown" for k in ("human","blood","lcms","ms2","absolute")},original_indicators=assess(framework,[],p),availability={"counts":{"Unknown":len(framework)},"coverage":0,"known_only":None},fetch_log=[{"url":c["url"],"status":"error","error":type(ex).__name__}],ready=[],capabilities=[],seconds=0)
         p["dimensions"]=dimension_summary(p["original_indicators"])
-        terms=query_terms(query);hits=relevant(c,terms)
+        terms=query_terms(query);hits=relevant({**c,"title":p["title"],"description":c["description"]+" "+p.get("population_excerpt","")+" "+" ".join(p.get("units",[]))+" "+str(p["resources"]["matrix"].get("value") or "")},terms)
         p["discovery"]["matched_terms"]=hits
         p["query_match"]="full" if terms and len(hits)==len(terms) else "partial" if hits else "index_only" if c["metadata"].get("retrieval_query_verified") else "not_confirmed"
         progress("study",{"id":p["study_id"],"repository":p["repository"],"eligibility":p["eligibility"],"level":p["verification_level"]})
         return p
     with ThreadPoolExecutor(max_workers=3) as pool:studies=list(pool.map(one,candidates))
-    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Availability conditions are provisional and do not score scientific quality; A-H summarized independently, G deferred; no aggregate quality score","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval"]}
+    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Availability conditions are provisional and do not score scientific quality; A-H summarized independently, G deferred; no aggregate quality score","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval","Explicit cross-deposit and repository DOI links are enriched where available; article candidates are not automatic scores"]}
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--query",default="plasma metabolomics")
