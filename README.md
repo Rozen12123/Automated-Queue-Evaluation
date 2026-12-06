@@ -69,3 +69,7 @@ The preliminary equal-weight rubric uses three eligibility gates (human, blood, 
 ## V1 online pipeline
 
 See [the V1 online prototype instructions](docs/v1_online.md).
+
+## Local dashboard
+
+Double-click start_dashboard.bat or see [dashboard instructions](docs/dashboard.md).
