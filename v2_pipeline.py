@@ -11,8 +11,9 @@ from accuracy_v11 import audit_matrices
 from screening import profile
 from research import read_framework
 from v1_rules import RULES
+from v2_dimensions import apply_checks, dimension_summary
 
-VERSION="v2.0-discovery-preview"
+VERSION="v2.1-dimension-screening"
 ROOT=Path(__file__).resolve().parent
 # Operational availability questions, not replacements for original indicator names.
 CRITERIA={
@@ -98,7 +99,7 @@ def assess(framework,records,p):
                 status="N/A";reason="明确为NMR检测，不适用MS采集指标。"
                 ev=[{"url":r["url"],"quote":r["text"],"field":r["field"],"scope":r.get("scope")} for r in records if r["field"]=="analysis_type"]
         result.append({"id":i,"dimension":f["dimension"],"name":f["question"],"criterion":criterion,"status":status,"score":int(status) if status in ("0","1") else None,"reason":reason,"evidence":ev[:12]})
-    return result
+    return apply_checks(result,records,p)
 
 def record(field,text,url,scope=None):
     t=clean(text,5000)
@@ -260,13 +261,14 @@ def inspect(c,framework,required,do_matrices=True):
            "lcms":gate_values(rr,"analysis_type",r"^LC[- ]?MS$",r"^(?:NMR|GC[- ]?MS|MS\(Dir\. Inf\.\)|direct infusion(?: MS)?)$")}
     p["original_indicators"]=assess(framework,rr,p)
     by={x["id"]:x for x in p["original_indicators"]}
-    gates["ms2"]={"1":"pass","0":"fail"}.get(by["C5"]["status"],"unknown")
+    gates["ms2"]={"1":"pass","0":"fail","N/A":"fail"}.get(by["C5"]["status"],"unknown")
     gates["absolute"]="fail" if p["resources"]["absolute"]["status"]=="absent" else "unknown"
     p["gates"]=gates
     p["eligibility"]="out_of_scope" if any(gates[k]=="fail" for k in required) else "in_scope" if all(gates[k]=="pass" for k in required) else "review"
     counts=Counter(x["status"] for x in p["original_indicators"])
     known=counts["1"]+counts["0"]; applicable=len(framework)-counts["N/A"]
     p["availability"]={"counts":dict(counts),"coverage":round(100*known/applicable,1) if applicable else None,"known_only":round(100*counts["1"]/known,1) if known else None}
+    p["dimensions"]=dimension_summary(p["original_indicators"])
     p["seconds"]=round(time.monotonic()-start,2)
     return p
 
@@ -281,13 +283,14 @@ def run(query,sources,limit,required,explicit,framework,do_matrices=True,progres
             # Preserve failed candidate and an auditable error rather than silently dropping it.
             p=profile(c["id"],[],[],{}, {},[])
             p.update(title=c["title"],study_url=c["url"],summary_url=c["url"],analysis_url=c["url"],factors_url=c["url"],repository=c["repository"],discovery=c,verification_level="error",eligibility="review",gates={k:"unknown" for k in ("human","blood","lcms","ms2","absolute")},original_indicators=assess(framework,[],p),availability={"counts":{"Unknown":len(framework)},"coverage":0,"known_only":None},fetch_log=[{"url":c["url"],"status":"error","error":type(ex).__name__}],ready=[],capabilities=[],seconds=0)
+        p["dimensions"]=dimension_summary(p["original_indicators"])
         terms=query_terms(query);hits=relevant(c,terms)
         p["discovery"]["matched_terms"]=hits
         p["query_match"]="full" if terms and len(hits)==len(terms) else "partial" if hits else "index_only" if c["metadata"].get("retrieval_query_verified") else "not_confirmed"
         progress("study",{"id":p["study_id"],"repository":p["repository"],"eligibility":p["eligibility"],"level":p["verification_level"]})
         return p
     with ThreadPoolExecutor(max_workers=3) as pool:studies=list(pool.map(one,candidates))
-    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Availability conditions are provisional and do not score scientific quality","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval"]}
+    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Availability conditions are provisional and do not score scientific quality; A-H summarized independently, G deferred; no aggregate quality score","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval"]}
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--query",default="plasma metabolomics")
