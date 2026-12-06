@@ -65,3 +65,7 @@ Run without local papers, raw files or a model API key:
 The program queries public summary, analysis, source REST endpoints and the study metadata HTML page in memory. It writes a JSON assessment only. It does not download raw spectra or abundance matrices. Study ID identifies a deposited study, not necessarily the entire parent cohort. The repository sample count is distinct from the number of participants.
 
 The preliminary equal-weight rubric uses three eligibility gates (human, blood, LC-MS) and nine checks (C1, C2, C5, D1, D2, D3, D6, E4, F1). Each scored check has 0/1/2 points; unknown is null, not 0. Report both coverage and the possible score interval under unknown checks; do not rank solely by lower bound. D3 remains unknown because this implementation does not measure QC precision. E4 checks suitability for absolute-concentration mapping, not scientific validity of relative-intensity studies. F1 gives only partial credit for a repository listing, not verified access or permission. C5 gives only partial credit for reported fragmentation/MS/MS evidence, never proof of actual scans. The provisional screening rubric has not been scientifically calibrated; it is not a validated quality score. Keyword rules are intentionally conservative and still require review. No LLM is necessary for the first online screening; the previous local Qwen extraction module remains separate.
+
+## V1 online pipeline
+
+See [the V1 online prototype instructions](docs/v1_online.md).
