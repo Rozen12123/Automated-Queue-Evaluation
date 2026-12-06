@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1",
+  "cohort": {
+    "name": "Synthetic Cohort (demo only)"
+  },
+  "indicators": [
+    {
+      "id": "DEMO-01",
+      "question": "What is the sample type?"
+    },
+    {
+      "id": "DEMO-02",
+      "question": "Is MS2 present in the data?"
+    }
+  ],
+  "sources": [
+    {
+      "id": "demo-text",
+      "path": "source.txt"
+    }
+  ]
+}
