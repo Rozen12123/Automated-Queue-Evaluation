@@ -105,3 +105,7 @@ See [V1.4 method and ST002151 case](docs/v14_presence.md).
 ## V1.5 basic information presence
 
 See [V1.5 screening policy](docs/v15_basic_presence.md).
+
+## V1.6.0 LC-MS entry requirement
+
+See [V1.6.0 screening policy](docs/v160_lcms.md).
