@@ -97,3 +97,7 @@ See [V2.2 methodology and validation](docs/v22_evidence.md).
 ## V1.3 / V2.3 binary presence screening
 
 See [binary indicator presence method](docs/presence_screening.md).
+
+## V1.4 accession-linked literature screening
+
+See [V1.4 method and ST002151 case](docs/v14_presence.md).

@@ -92,12 +92,12 @@ def linked_literature(sid, title, records, fetcher=bounded_fetch):
             for sec in body.iter("sec"):
                 heading=sec.find("./title")
                 name=flat(heading) if heading is not None else ""
-                if not re.search(r"method|material|sample|quality|metabolom|mass spectrom|data analy|statistic|result",name,re.I):continue
+                if not re.search(r"method|material|sample|quality|metabolom|mass spectrom|data analy|statistic|result|HRMS|non.targeted|cohort|acquisition|chemical identif|confidence level|chemical confirmation|data processing|tissue processing|sample handling|chemical analys|feature|clustering",name,re.I):continue
                 for p in sec.findall("./p"):
                     t=flat(p)
                     if t:out.append({"field":"article methods","text":t[:3500],"url":source,"scope":name+"; article explicitly links "+sid+"; verify analysis scope"})
-                    if len(out)>=50:break
-                if len(out)>=50:break
+                    if len(out)>=80:break
+                if len(out)>=80:break
             if out:
                 return out,{"status":"accession_linked_fulltext","url":source,"pmcid":pmc,"accession_evidence":access[0][:400],"attempts":logs}
         except (ET.ParseError,ValueError,AttributeError):continue

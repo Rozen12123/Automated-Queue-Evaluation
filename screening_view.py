@@ -107,6 +107,8 @@ def render_compact(report,stem):
             for f in x["facts"]:body+=f'<p>{e(f["name"])} · {e(f["status"])} {e(f.get("value"))}</p>'
             for ev in x["evidence"]:body+='<p>'+link(ev.get("url"),"查看证据来源 ↗")+' <small>'+e(ev.get("field"))+'</small></p><blockquote>'+e(ev.get("quote"))+'</blockquote><small>'+e(ev.get("scope"))+'</small>'
             body+='</details>'
+        if s.get("publication_audit"):
+            a=s["publication_audit"];body+='<p>关联论文：'+link(a.get("url"),a.get("pmcid") or "来源")+' · '+e(a.get("status"))+'</p>'
         body+='<details><summary>其他资源与数据接口记录</summary>'
         for k,v in r.items():
             body+=f'<p>{e(RESOURCE.get(k,k))} · {e(STATE[v["status"]])} {e(v.get("value"))} <small>{e(v.get("reason"))}</small></p>'

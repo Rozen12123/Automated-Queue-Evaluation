@@ -14,8 +14,9 @@ from dashboard_report import e, link, page, csvsafe
 from screening_view import project, render_compact
 from research import read_framework
 from presence import assess_presence,totals,dimensions
+from v1_article_presence import article_presence,merge_presence
 
-VERSION="v1.3-presence-screening"
+VERSION="v1.4-presence-screening"
 BASE="https://www.metabolomicsworkbench.org"
 DEMOS=["ST002773","ST001430","ST002351","ST002331","ST000763","ST002081"]
 STATES={"reported":"已报告","verified":"已核查","absent":"明确无","unknown":"未知","not_applicable":"不适用"}
@@ -124,7 +125,14 @@ def inspect_study(sid,fetcher=None,do_matrices=True,framework=None):
         records,logs,summary=collect(sid,fetcher)
         factors=audit_factors(sid,summary.get("number_of_samples"),fetcher)
         matrices=audit_matrices(sid,records,fetcher) if do_matrices else []
-    return profile(sid,records,logs,summary,factors,matrices,framework)
+    p=profile(sid,records,logs,summary,factors,matrices,framework)
+    if framework and fetcher is None and summary:
+        evidence,follow=article_presence(sid,summary.get("study_title"),records)
+        p["publication_audit"]=follow
+        p["fetch_log"]+=follow.get("attempts",[])
+        merge_presence(p["original_indicators"],evidence,follow)
+        p["availability"]=totals(p["original_indicators"]);p["dimensions"]=dimensions(p["original_indicators"])
+    return p
 
 
 def status_html(x):
@@ -215,7 +223,7 @@ def export(report,path):
                 ev=item["evidence"][0] if item["evidence"] else {}
                 original.append([study["study_id"],item["id"],item["dimension"],item["name"],item["state"],"yes" if item["deferred"] else "",ev.get("url"),ev.get("quote")])
                 if ev.get("url"):c=original.cell(original.max_row,7);c.hyperlink=ev["url"];c.style="Hyperlink"
-    if report.get("framework") and report.get("version","").startswith("v1.3"):
+    if report.get("framework") and report.get("version","").startswith(("v1.3","v1.4")):
         from presence import add_matrix_sheet
         add_matrix_sheet(w,report)
         d=w.create_sheet("A-H dimensions");d.append(["Study ID","Dimension","Original name","1 Found","0 Not found","Total","Presence %"])
@@ -257,7 +265,7 @@ def main():
             studies.append(s)
             print(s["study_id"],json.dumps({"eligibility":s["eligibility"],"processed":s["resources"]["processed"]["status"],"ready":s["ready"]},ensure_ascii=False),flush=True)
     report={"version":VERSION,"created_at":datetime.now(timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,3),"studies":studies,"framework":framework,
-            "limitations":["Binary information presence only: 1 found, 0 not found in this search; not scientific quality","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery"]}
+            "limitations":["Binary information presence only: 1 found, 0 not found in this search; not scientific quality","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery; accession-linked article evidence reported separately, no raw-file validation"]}
     print("Saved",export(report,a.out),"seconds",report["elapsed_seconds"],flush=True)
 
 
