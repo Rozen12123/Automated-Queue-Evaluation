@@ -13,10 +13,10 @@ from accuracy_v11 import audit_matrices
 from dashboard_report import e, link, page, csvsafe
 from screening_view import project, render_compact
 from research import read_framework
-from presence import assess_presence,totals,dimensions
+from presence import assess_presence,totals,dimensions,present
 from v1_article_presence import article_presence,merge_presence
 
-VERSION="v1.4-presence-screening"
+VERSION="v1.5-basic-presence-screening"
 BASE="https://www.metabolomicsworkbench.org"
 DEMOS=["ST002773","ST001430","ST002351","ST002331","ST000763","ST002081"]
 STATES={"reported":"已报告","verified":"已核查","absent":"明确无","unknown":"未知","not_applicable":"不适用"}
@@ -116,6 +116,32 @@ def profile(sid,records,logs,summary,factors,matrices,framework=None):
     return p
 
 
+def apply_basic_presence(p,records):
+    """V1 only: identify three core metadata attributes, not scope match."""
+    fields={"species":("研究对象",("species",)),
+            "matrix":("样本基质",("sample type","sample source")),
+            "platform":("检测平台",("analysis_type",))}
+    basics={}
+    placeholders={"unspecified","not specified","not provided","not known","unidentified","other","tbd","n.a.","null","nan","n / a"}
+    for key,(label,names) in fields.items():
+        ev=[]
+        for r in records:
+            if r.get("field") not in names:continue
+            text=str(r.get("text") or "").strip()
+            if not present(text) or text.casefold() in placeholders or not r.get("url"):continue
+            ev.append({"field":r["field"],"quote":text,"url":r["url"],"scope":r.get("scope")})
+        basics[key]={"label":label,"score":int(bool(ev)),"values":list(dict.fromkeys(x["quote"] for x in ev)),"evidence":ev[:12],
+                     "reason":"找到明确字段；不限制其具体类型。" if ev else "本次未识别到对应信息，不代表数据不存在。"}
+    found=sum(x["score"] for x in basics.values())
+    p["legacy_scope_gates"]=p["gates"].copy()
+    p["screening_policy"]="basic_presence"
+    p["basic_presence"]=basics
+    p["basic_found"]=found
+    p["gates"]={k:"pass" if v["score"] else "fail" for k,v in basics.items()}
+    p["eligibility"]="in_scope" if found==len(basics) else "out_of_scope"
+    return p
+
+
 def inspect_study(sid,fetcher=None,do_matrices=True,framework=None):
     if fetcher is None:
         records,logs,summary=collect(sid)
@@ -132,7 +158,7 @@ def inspect_study(sid,fetcher=None,do_matrices=True,framework=None):
         p["fetch_log"]+=follow.get("attempts",[])
         merge_presence(p["original_indicators"],evidence,follow)
         p["availability"]=totals(p["original_indicators"]);p["dimensions"]=dimensions(p["original_indicators"])
-    return p
+    return apply_basic_presence(p,records)
 
 
 def status_html(x):
@@ -199,11 +225,23 @@ def export(report,path):
         r=s["resources"]
         def val(k):return STATES[r[k]["status"]]+(" | "+str(r[k]["value"]) if r[k].get("value") else "")
         data.append([s["study_id"],s["title"],s["study_url"],s["eligibility"]," | ".join(s["species"]),r["matrix"].get("value"),s["sample_count"],r["participants"].get("value")," | ".join(s["analysis_type"]),r["instrument"].get("value")," | ".join(s["units"]),val("raw_listing"),val("raw_format"),val("raw_access"),val("ms2"),val("raw_ms2"),val("mapping"),val("processed"),"; ".join(s["ready"]),"; ".join(s["pending"])," | ".join(s["license"])])
+    if report.get("version","").startswith("v1.5"):
+        headers+=["Basic information found","Study object (1/0)","Sample matrix (1/0)","Detection platform (1/0)"]
+        for row,s in zip(data,report["studies"]):
+            row+=[s["basic_found"]]+[s["basic_presence"][k]["score"] for k in ("species","matrix","platform")]
     with path.with_suffix(".csv").open("x",encoding="utf-8-sig",newline="") as f:
         w=csv.writer(f);w.writerow(headers);w.writerows([[csvsafe(v) for v in row] for row in data])
     w=Workbook();sh=w.active;sh.title="Screening";sh.append(headers)
     for row in data:
         sh.append(row);c=sh.cell(sh.max_row,3);c.hyperlink=row[2];c.style="Hyperlink"
+    if report.get("version","").startswith("v1.5"):
+        basic=w.create_sheet("Basic presence")
+        basic.append(["Study ID","Basic field","Presence (1/0)","Value","Reason","Source URL"])
+        for study in report["studies"]:
+            for k,v in study["basic_presence"].items():
+                for ev in v["evidence"] or [{}]:
+                    basic.append([study["study_id"],v["label"],v["score"],ev.get("quote"),v["reason"],ev.get("url")])
+                    if ev.get("url"):basic.cell(basic.max_row,6).hyperlink=ev["url"];basic.cell(basic.max_row,6).style="Hyperlink"
     rr=w.create_sheet("Resources");rr.append(["Study ID","Resource","Status","Value","Reason","Evidence URL","Evidence scope","Quote"])
     for s in report["studies"]:
         for k,r in s["resources"].items():
@@ -221,9 +259,9 @@ def export(report,path):
         for study in report["studies"]:
             for item in study["original_indicators"]:
                 ev=item["evidence"][0] if item["evidence"] else {}
-                original.append([study["study_id"],item["id"],item["dimension"],item["name"],item["state"],"yes" if item["deferred"] else "",ev.get("url"),ev.get("quote")])
+                original.append([study["study_id"],item["id"],item["dimension"],item["name"],item.get("score",item["state"]),item.get("zero_reason") or ("deferred" if item["deferred"] else ""),ev.get("url"),ev.get("quote")])
                 if ev.get("url"):c=original.cell(original.max_row,7);c.hyperlink=ev["url"];c.style="Hyperlink"
-    if report.get("framework") and report.get("version","").startswith(("v1.3","v1.4")):
+    if report.get("framework") and report.get("version","").startswith(("v1.3","v1.4","v1.5")):
         from presence import add_matrix_sheet
         add_matrix_sheet(w,report)
         d=w.create_sheet("A-H dimensions");d.append(["Study ID","Dimension","Original name","1 Found","0 Not found","Total","Presence %"])
@@ -265,7 +303,7 @@ def main():
             studies.append(s)
             print(s["study_id"],json.dumps({"eligibility":s["eligibility"],"processed":s["resources"]["processed"]["status"],"ready":s["ready"]},ensure_ascii=False),flush=True)
     report={"version":VERSION,"created_at":datetime.now(timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,3),"studies":studies,"framework":framework,
-            "limitations":["Binary information presence only: 1 found, 0 not found in this search; not scientific quality","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery; accession-linked article evidence reported separately, no raw-file validation"]}
+            "limitations":["Basic screening passes if study object, specimen matrix and detection platform are all identified; no type constraints. Binary indicator presence only; 0 means not found in this run, not scientific quality","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery; accession-linked article evidence reported separately, no raw-file validation"]}
     print("Saved",export(report,a.out),"seconds",report["elapsed_seconds"],flush=True)
 
 

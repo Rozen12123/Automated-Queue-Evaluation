@@ -39,8 +39,9 @@ def project(framework,rows,resources,matrices):
 def badge(text,kind="unknown"):
     return f'<span class="status {kind}">{e(text)}</span>'
 
-def eligibility_chart(studies):
+def eligibility_chart(studies,basic=False):
     groups=[("in_scope","通过","#328575"),("out_of_scope","未通过","#B74949"),("review","待确认","#A8B1BA")]
+    if basic:groups=groups[:2]
     total=len(studies)
     counts={k:sum(x["eligibility"]==k for x in studies) for k,_,_ in groups}
     pct=lambda n:100*n/total if total else 0
@@ -51,17 +52,18 @@ def eligibility_chart(studies):
         if portion:
             arcs.append(f'<circle cx="80" cy="80" r="60" pathLength="100" fill="none" stroke="{color}" stroke-width="20" stroke-dasharray="{portion:.8f} {100-portion:.8f}" stroke-dashoffset="{-offset:.8f}" transform="rotate(-90 80 80)"/>')
         offset+=portion
-    svg='<svg viewBox="0 0 160 160" role="img" aria-label="'+e(f'共{total}个数据集，通过{counts["in_scope"]}，未通过{counts["out_of_scope"]}，待确认{counts["review"]}')+'"><circle cx="80" cy="80" r="60" fill="none" stroke="#eef1f3" stroke-width="20"/>'+''.join(arcs)+f'<text x="80" y="77" text-anchor="middle" font-size="27" font-weight="700" fill="#263b44">{pct(counts["in_scope"]):.1f}%</text><text x="80" y="98" text-anchor="middle" font-size="12" fill="#607780">通过率</text></svg>'
+    svg='<svg viewBox="0 0 160 160" role="img" aria-label="'+e(f'共{total}个数据集，通过{counts["in_scope"]}，未通过{counts["out_of_scope"]}，待确认{counts.get("review",0)}')+'"><circle cx="80" cy="80" r="60" fill="none" stroke="#eef1f3" stroke-width="20"/>'+''.join(arcs)+f'<text x="80" y="77" text-anchor="middle" font-size="27" font-weight="700" fill="#263b44">{pct(counts["in_scope"]):.1f}%</text><text x="80" y="98" text-anchor="middle" font-size="12" fill="#607780">通过率</text></svg>'
     legend=''.join(f'<button type="button" class="elig-legend" data-elig-filter="{k}" aria-pressed="false"><span class="elig-dot" style="background:{color}"></span><span>{label}</span><strong>{counts[k]}</strong><small>{pct(counts[k]):.1f}%</small></button>' for k,label,color in groups)
-    return '<section class="panel"><div class="elig-head"><h2>初筛结果</h2><button type="button" class="detailbtn" data-elig-filter="">查看全部</button></div><div class="elig-chart">'+svg+'<div class="elig-legend-list">'+legend+'</div></div><details class="elig-rules"><summary>初筛标准及判定规则</summary><p>人体（Homo sapiens / human） · 血液、血浆或血清 · LC-MS。三项均满足为通过；任一明确不满足为未通过；其余为待确认。MS2、定量类型和原始数据可访问性不是强制淘汰条件。该标准是当前暂定研究范围，不是科学质量评分。</p></details><small>点击类别筛选下方数据集；图表始终统计本次全部数据集。</small></section>'
+    rule=("研究对象、样本基质、检测平台三个基础字段均找到（3/3）即通过；缺任一项则本次未通过。不限人体、血液、LC-MS。通过不代表原始数据已获取或科学质量合格。" if basic else "人体（Homo sapiens / human） · 血液、血浆或血清 · LC-MS。三项均满足为通过；任一明确不满足为未通过；其余为待确认。MS2、定量类型和原始数据可访问性不是强制淘汰条件。该标准是当前暂定研究范围，不是科学质量评分。")
+    return '<section class="panel"><div class="elig-head"><h2>初筛结果</h2><button type="button" class="detailbtn" data-elig-filter="">查看全部</button></div><div class="elig-chart">'+svg+'<div class="elig-legend-list">'+legend+'</div></div><details class="elig-rules"><summary>初筛标准及判定规则</summary><p>'+e(rule)+'</p></details><small>点击类别筛选下方数据集；图表始终统计本次全部数据集。</small></section>'
 
 
 def render_compact(report,stem):
-    ss=report["studies"]; fw=report["framework"]
+    ss=report["studies"]; fw=report["framework"];basic=str(report.get("version","")).startswith("v1.5")
     body='<style>.tabs{display:flex;gap:8px;border-bottom:1px solid #dce5e9;margin-top:20px}.tabs button{background:white;color:#506873;border-bottom:3px solid transparent;border-radius:7px 7px 0 0}.tabs button.active{color:#147c72;border-color:#147c72}.matrixbutton{background:none;padding:0}.matrixbutton:hover{outline:1px solid #147c72}.dim{background:#eaf2f3;font-weight:700}.titlecell{min-width:200px;max-width:280px}.titlecell .short{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.detailbtn{padding:4px 8px;background:white;color:#147c72;border:1px solid #dce5e9;font-size:12px}.detail-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.fact{background:#f5f9fa;padding:12px;border-radius:8px}.fact b{display:block}.matrix td:not(:nth-child(-n+2)){text-align:center}.matrix th{white-space:nowrap}.indicator-detail{border-bottom:1px solid #e5edef;padding:8px 0}.summary{font-size:13px}.elig-head{display:flex;align-items:center;justify-content:space-between}.elig-head h2{margin:0}.elig-chart{display:flex;align-items:center;gap:26px;flex-wrap:wrap;margin:12px 0}.elig-chart svg{width:154px;height:154px;flex:0 0 154px}.elig-legend-list{flex:1;min-width:230px;max-width:500px;display:grid;gap:6px}.elig-legend{display:grid;grid-template-columns:14px 1fr auto 65px;align-items:center;gap:12px;text-align:left;background:#fff;color:#344e59;border:1px solid #dce5e9;border-radius:8px;padding:10px}.elig-legend:hover,.elig-legend[aria-pressed=true]{border-color:#147c72;background:#f0f8f6}.elig-dot{width:11px;height:11px;border-radius:3px}.elig-legend small{text-align:right}.elig-rules{margin:8px 0}.elig-rules p{font-size:13px}</style>'
     metrics=[("数据集",len(ss)),("符合初筛",sum(s["eligibility"]=="in_scope" for s in ss)),("数值表已核查",sum(s["resources"]["processed"]["status"]=="verified" for s in ss)),("原始文件访问已验证",sum(s["resources"]["raw_access"]["status"]=="verified" for s in ss))]
-    body+='<section class="panel"><div class="grid">'+''.join(f'<div class="metric"><small>{e(k)}</small><strong>{v}</strong></div>' for k,v in metrics)+'</div><p class="muted">初筛范围：人体 / 血液 / LC-MS。38项指标仅统计信息存在性（1/0），不是质量评分；样本记录不是参与者人数。</p></section>'
-    body+=eligibility_chart(ss)
+    body+='<section class="panel"><div class="grid">'+''.join(f'<div class="metric"><small>{e(k)}</small><strong>{v}</strong></div>' for k,v in metrics)+'</div><p class="muted">'+e("基础初筛：研究对象、样本基质、检测平台均有信息即可通过（不限制类型）。" if basic else "初筛范围：人体 / 血液 / LC-MS。")+'38项指标仅统计信息存在性（1/0），不是质量评分；样本记录不是参与者人数。</p></section>'
+    body+=eligibility_chart(ss,basic=basic)
     if ss and all(s.get("availability") for s in ss):
         body+='<section class="panel"><h2>38项信息找到情况</h2><p class="muted">只统计找到/未找到，不是质量得分。</p><table><thead><tr><th>数据集</th><th>1 / 0</th><th>找到比例</th></tr></thead><tbody>'
         for s in ss:
@@ -74,11 +76,12 @@ def render_compact(report,stem):
     for s in ss:
         sid=s["study_id"]; r=s["resources"]; eligibility=s["eligibility"]
         gates=s.get("gates",{})
-        gate_names={"human":"人体","blood":"血液样本","lcms":"LC-MS"}
+        gate_names={"species":"研究对象","matrix":"样本基质","platform":"检测平台"} if basic else {"human":"人体","blood":"血液样本","lcms":"LC-MS"}
         gate_notes="；".join(gate_names.get(k,k)+("不符合" if v=="fail" else "待确认") for k,v in gates.items() if v!="pass")
+        if basic:gate_notes=f'基础信息 {s["basic_found"]}/3'+(" · 未找到："+gate_notes.replace("不符合","") if gate_notes else "")
         ready="、".join({"研究画像/样本信息整理":"研究画像","样本分组与记录核查":"样本分组","测量表描述统计":"数值统计","混合QC精密度统计":"QC RSD"}.get(x,x) for x in s["ready"]) or "待核"
         quant="相对信号" if r["relative"]["status"]=="reported" else "绝对定量待核" if s["units"] else "未知"
-        body+=f'<tr data-eligibility="{e(eligibility)}" data-processed="{e(r["processed"]["status"])}" data-ms2="{e(r["ms2"]["status"])}"><td class="titlecell"><b>{link(s["study_url"],sid+" ↗")}</b><div class="short">{e(s["title"])}</div><button class="detailbtn" data-target="{e(sid)}">查看详情</button></td><td>{e(r["matrix"].get("value") or "未知")}<br><small>记录 {e(s.get("sample_count") or "未知")}<br>人数 {e(r["participants"].get("value") or "未知")}</small></td><td>{e(" / ".join(s["analysis_type"]) or "未知")}<br><small>{e(r["raw_format"].get("value") or "原始格式未知")}</small></td><td>{e(quant)}<br><small>{e(" / ".join(s["units"]))}</small></td><td>{badge(STATE[r["ms2"]["status"]],"yes" if r["ms2"]["status"]=="reported" else "unknown")}</td><td>{e(ready)}<br><small>原始文件未验证</small></td><td>{badge(ELIG[eligibility],"yes" if eligibility=="in_scope" else "no" if eligibility=="out_of_scope" else "unknown")}{("<br><small>"+e(gate_notes)+"</small>") if gate_notes else ""}</td></tr>'
+        body+=f'<tr data-eligibility="{e(eligibility)}" data-processed="{e(r["processed"]["status"])}" data-ms2="{e(r["ms2"]["status"])}"><td class="titlecell"><b>{link(s["study_url"],sid+" ↗")}</b><div class="short">{e(s["title"])}</div><button class="detailbtn" data-target="{e(sid)}">查看详情</button></td><td>{e(r["matrix"].get("value") or "未知")}<br><small>记录 {e(s.get("sample_count") or "未知")}<br>人数 {e(r["participants"].get("value") or "未知")}</small></td><td>{e(" / ".join(s["analysis_type"]) or "未知")}<br><small>{e(r["raw_format"].get("value") or "原始格式未知")}</small></td><td>{e(quant)}<br><small>{e(" / ".join(s["units"]))}</small></td><td>{badge(STATE[r["ms2"]["status"]],"yes" if r["ms2"]["status"]=="reported" else "unknown")}</td><td>{e(ready)}<br><small>原始文件未验证</small></td><td>{badge(("通过" if eligibility=="in_scope" else "本次未通过") if basic else ELIG[eligibility],"yes" if eligibility=="in_scope" else "no" if eligibility=="out_of_scope" else "unknown")}{("<br><small>"+e(gate_notes)+"</small>") if gate_notes else ""}</td></tr>'
     body+='</tbody></table></div><p class="muted">数值统计只适用于已探测的分析项目。点击编号访问数据库，点击详情看证据。</p></section>'
     body+='<section class="panel tab" id="tab-matrix" hidden><h2>原始38项指标 · 信息存在性</h2><div class="toolbar"><select id="dimension-filter"><option value="">全部8个维度</option>'+''.join(f'<option value="{e(dim)}">{e(dim)}</option>' for dim in dict.fromkeys(p["dimension"] for p in fw))+'</select><small>1 = 找到对应信息；0 = 本次未找到（含不适用/未核实）。不是质量评分。</small></div><div class="scroll"><table class="matrix" id="indicator-matrix"><thead><tr><th>ID</th><th>原始指标</th>'+''.join('<th>'+link(s["study_url"],s["study_id"])+'</th>' for s in ss)+'</tr></thead><tbody>'
     maps=[{x["id"]:x for x in s["original_indicators"]} for s in ss];prev=None
@@ -98,7 +101,13 @@ def render_compact(report,stem):
         body+=f'<article data-detail="{e(sid)}" {"hidden" if i else ""}><h3>{e(s["title"])}</h3><p>{link(s["study_url"],"原始研究 / 下载入口 ↗")} · {link(s["summary_url"],"摘要")} · {link(s["analysis_url"],"分析方法")} · {link(s["factors_url"],"样本分组")}</p><div class="detail-facts">'
         for key in ("participants","matrix","instrument","raw_listing","raw_format","processed","mapping","raw_access","raw_ms2"):
             body+=f'<div class="fact"><small>{e(RESOURCE[key])}</small><b>{e(r[key].get("value") or STATE[r[key]["status"]])}</b></div>'
-        body+='</div><h3>当前处理能力</h3><table><tbody>'+''.join(f'<tr><td>{e(x["name"])}</td><td>{e({"ready":"当前可做","unknown":"待核实","blocked":"当前数据不适用"}[x["state"]])}</td><td>{e(x["reason"])}</td></tr>' for x in s["capabilities"])+'</tbody></table><h3>38项指标 · 证据</h3>'
+        body+='</div>'
+        if basic:
+            body+='<h3>基础信息存在性 · '+e(s["basic_found"])+'/3</h3><table><thead><tr><th>基础字段</th><th>1/0</th><th>识别结果</th><th>来源</th></tr></thead><tbody>'
+            for k,v in s["basic_presence"].items():
+                body+='<tr><td>'+e(v["label"])+'</td><td>'+badge(str(v["score"]),"yes" if v["score"] else "unknown")+'</td><td>'+e(" / ".join(v["values"]) or v["reason"])+'</td><td>'+" / ".join(link(x["url"],x["field"]) for x in v["evidence"])+'</td></tr>'
+            body+='</tbody></table>'
+        body+='<h3>当前处理能力</h3><table><tbody>'+''.join(f'<tr><td>{e(x["name"])}</td><td>{e({"ready":"当前可做","unknown":"待核实","blocked":"当前数据不适用"}[x["state"]])}</td><td>{e(x["reason"])}</td></tr>' for x in s["capabilities"])+'</tbody></table><h3>38项指标 · 证据</h3>'
         if s.get("availability"):
             a=s["availability"];body+=f'<p><b>找到 {a["found"]}/{a["total"]} 项 · {a["coverage"]}%</b>；未找到 {a["counts"]["0"]} 项。</p>'
         for x in s["original_indicators"]:
@@ -116,6 +125,7 @@ def render_compact(report,stem):
         for m in s["matrix_audit"]:body+='<p>'+link(m.get("url"),m.get("analysis_id") or "分析项目")+' · '+e(m.get("status"))+' · '+e(m.get("reason") or "")+'</p>'
         body+='</details></article>'
     body+='</section><section class="panel"><div class="toolbar"><a href="'+e(stem)+'.csv" download>筛选表 CSV</a><a href="'+e(stem)+'.xlsx" download>Excel</a><a href="'+e(stem)+'.json" download>JSON</a><button id="print-report" class="secondary">打印当前页</button></div><details><summary>指标依据及运行限制</summary><p>原始清单 Sheet2：38项编号指标。未编号备注：是否定量、是否有人群信息、需要能查找队列条件 跨队列整合指标待定。</p><p>只筛选输入的Study ID，不验证原始谱图或科学质量，不保存完整测量矩阵。</p></details></section>'
+    if basic:body=body.replace("全部范围","全部基础筛选状态").replace("符合初筛","通过").replace("范围之外","本次未通过").replace('<option value="review">待确认</option>',"")
     script="""
 const tabs=[...document.querySelectorAll('[data-tab]')],detail=document.getElementById('detail-study');
 function showTab(n){for(const b of tabs)b.classList.toggle('active',b.dataset.tab===n);for(const x of document.querySelectorAll('.tab'))x.hidden=x.id!=='tab-'+n;}
