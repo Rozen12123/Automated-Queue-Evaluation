@@ -93,3 +93,7 @@ See [V2.1 dimension methodology and validation](docs/v21_dimensions.md).
 ## V2.2 scoped evidence and simplified reports
 
 See [V2.2 methodology and validation](docs/v22_evidence.md).
+
+## V1.3 / V2.3 binary presence screening
+
+See [binary indicator presence method](docs/presence_screening.md).

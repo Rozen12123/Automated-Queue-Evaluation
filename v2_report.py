@@ -32,7 +32,7 @@ def dims(s):
     return s.get("dimensions") or dimension_summary(s["original_indicators"])
 def dim_bar(d):
     c=d["counts"];n=d["total"] or 1
-    return '<div class="meter" aria-label="'+e(" / ".join(k+": "+str(c[k]) for k in ("1","0","Unknown","N/A")))+'">'+''.join(f'<span style="width:{100*c[k]/n:.2f}%;background:{color}"></span>' for k,color in (("1","#328575"),("0","#B74949"),("Unknown","#BFC5CC"),("N/A","#D6C4A5")))+'</div>'
+    return '<div class="meter" aria-label="'+e(" / ".join(k+": "+str(c[k]) for k in (("1","0") if d.get("assessment")=="presence" else ("1","0","Unknown","N/A"))))+'">'+''.join(f'<span style="width:{100*c[k]/n:.2f}%;background:{color}"></span>' for k,color in (("1","#328575"),("0","#BFC5CC" if d.get("assessment")=="presence" else "#B74949"),("Unknown","#BFC5CC"),("N/A","#D6C4A5")))+'</div>'
 def dimension_overview(studies):
     if not studies:return '<p class="muted">没有候选记录。</p>'
     first=dims(studies[0])
@@ -52,7 +52,7 @@ def individual_dimensions(s):
         body+=f'<tr><td><b>{e(d["id"]+" "+d["short"])}</b></td><td>{dim_bar(d)}<small>1:{c["1"]} · 0:{c["0"]} · Unknown:{c["Unknown"]} · N/A:{c["N/A"]}</small></td><td>{e(label)}</td><td><small>{e(d["focus"])}；{e(d["limit"])}</small></td></tr>'
     return body+'</tbody></table>'
 def render(report,stem):
-    if str(report.get("version","")).startswith("v2.2"):
+    if str(report.get("version","")).startswith(("v2.2","v2.3")):
         from v22_report_view import report_view
         return report_view(report,stem)
     ss=report["studies"];fw=report["framework"];logs=report["sources"];n=len(ss);required=report["required"]
@@ -124,26 +124,33 @@ def export(report,path):
     path=Path(path)
     if path.suffix!=".json" or any(path.with_suffix(x).exists() for x in (".json",".html",".xlsx",".csv")):raise FileExistsError("Use a new JSON output stem")
     path.parent.mkdir(parents=True,exist_ok=True);ss=report["studies"]
-    heads=["Study ID","Repository","Title","Source URL","Verification","Eligibility","Samples","Matrix","Units","MS2","Numeric table","Dimension coverage (confirmed/applicable)","Matched terms","Current processing"]
+    heads=["Study ID","Repository","Title","Source URL","Verification","Eligibility","Samples","Matrix","Units","MS2","Numeric table","Dimension information found / total","Matched terms","Current processing"]
     data=[[s["study_id"],s["repository"],title(s),s["study_url"],s["verification_level"],s["eligibility"],s.get("sample_count"),s["resources"]["matrix"].get("value"),qtype(s),s["gates"]["ms2"],s["resources"]["processed"]["status"],"; ".join(d["id"]+":"+("deferred" if d["assessment"]=="deferred" else str(d["known"])+"/"+str(d["applicable"])) for d in dims(s)),"; ".join(s["discovery"].get("matched_terms",[])),"; ".join(s["ready"])] for s in ss]
     with path.with_suffix(".csv").open("x",encoding="utf-8-sig",newline="") as f:
         w=csv.writer(f);w.writerow(heads);w.writerows([[csvsafe(v) for v in row] for row in data])
     w=Workbook();sh=w.active;sh.title="Screening";sh.append(heads)
     for row in data:sh.append(row);sh.cell(sh.max_row,4).hyperlink=row[3];sh.cell(sh.max_row,4).style="Hyperlink"
-    sh2=w.create_sheet("38 indicators");sh2.append(["Study ID","ID","Dimension","Original name","Operational condition","Status","Score","Reason","Evidence URL","Evidence"])
+    sh2=w.create_sheet("38 indicators");sh2.append(["Study ID","ID","Dimension","Original name","Operational condition","Status","Presence value","Reason","Evidence URL","Evidence","Zero reason"])
     for s in ss:
         for r in s["original_indicators"]:
             v=r["evidence"][0] if r["evidence"] else {}
-            sh2.append([s["study_id"],r["id"],r["dimension"],r["name"],r["criterion"],r["status"],r["score"],r["reason"],v.get("url"),v.get("quote")])
+            sh2.append([s["study_id"],r["id"],r["dimension"],r["name"],r["criterion"],r["status"],r["score"],r["reason"],v.get("url"),v.get("quote"),r.get("zero_reason")])
             if v.get("url"):sh2.cell(sh2.max_row,9).hyperlink=v["url"];sh2.cell(sh2.max_row,9).style="Hyperlink"
     dimsheet=w.create_sheet("A-H dimensions")
-    dimsheet.append(["Study ID","Dimension","Original name","1","0","Unknown","N/A","Applicable","Confirmed","Coverage %","Assessment","Limit"])
-    for study in ss:
-        for d in dims(study):
-            c=d["counts"];dimsheet.append([study["study_id"],d["id"],d["name"],c["1"],c["0"],c["Unknown"],c["N/A"],d["applicable"],d["known"],d["coverage"],d["assessment"],d["limit"]])
+    binary=report["version"].startswith("v2.3")
+    if binary:
+        dimsheet.append(["Study ID","Dimension","Original name","1 Found","0 Not found","Total","Presence %","Limit"])
+        for study in ss:
+            for d in dims(study):
+                c=d["counts"];dimsheet.append([study["study_id"],d["id"],d["name"],c["1"],c["0"],d["total"],d["coverage"],d["limit"]])
+    else:
+        dimsheet.append(["Study ID","Dimension","Original name","1","0","Unknown","N/A","Applicable","Confirmed","Coverage %","Assessment","Limit"])
+        for study in ss:
+            for d in dims(study):
+                c=d["counts"];dimsheet.append([study["study_id"],d["id"],d["name"],c["1"],c["0"],c["Unknown"],c["N/A"],d["applicable"],d["known"],d["coverage"],d["assessment"],d["limit"]])
     sh3=w.create_sheet("Source audit");sh3.append(["Source","Status","Reported hits","Matched in response","Selected","URL","Reason"])
     for x in report["sources"]:sh3.append([x.get(k) for k in ("source","status","reported_hits","matched_in_response","selected","url","reason")])
-    if str(report.get("version","")).startswith("v2.2"):
+    if str(report.get("version","")).startswith(("v2.2","v2.3")):
         evsheet=w.create_sheet("Evidence and links")
         evsheet.append(["Study ID","Indicator","Status","Evidence level","Field","Scope","Source URL","Quote"])
         for study in ss:
@@ -160,6 +167,9 @@ def export(report,path):
             for m in study["matrix_audit"]:
                 ms.append([study["study_id"]]+[m.get(k) for k in ("analysis_id","status","rows","features","missing_percent","zero_percent","qc_median_rsd_percent","scope","url")])
                 if m.get("url"):ms.cell(ms.max_row,10).hyperlink=m["url"];ms.cell(ms.max_row,10).style="Hyperlink"
+    if binary:
+        from presence import add_matrix_sheet
+        add_matrix_sheet(w,report)
     for sh in w:
         for c in sh[1]:c.fill=PatternFill("solid",fgColor="244A70");c.font=Font(bold=True,color="FFFFFF")
         sh.freeze_panes="B2";sh.auto_filter.ref=sh.dimensions

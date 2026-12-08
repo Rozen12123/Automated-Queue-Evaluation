@@ -13,8 +13,9 @@ from accuracy_v11 import audit_matrices
 from dashboard_report import e, link, page, csvsafe
 from screening_view import project, render_compact
 from research import read_framework
+from presence import assess_presence,totals,dimensions
 
-VERSION="v1.2.1-screening"
+VERSION="v1.3-presence-screening"
 BASE="https://www.metabolomicsworkbench.org"
 DEMOS=["ST002773","ST001430","ST002351","ST002331","ST000763","ST002081"]
 STATES={"reported":"已报告","verified":"已核查","absent":"明确无","unknown":"未知","not_applicable":"不适用"}
@@ -100,14 +101,18 @@ def profile(sid,records,logs,summary,factors,matrices,framework=None):
     # All ready claims apply to present processing only, not scientific suitability.
     ready=[x["name"] for x in capabilities if x["state"]=="ready"]
     pending=[x["name"] for x in capabilities if x["state"]=="unknown"]
-    return {"study_id":sid,"title":summary.get("study_title") or "Study title not verified",
+    p={"study_id":sid,"title":summary.get("study_title") or "Study title not verified",
             "study_url":url,"summary_url":rest+"summary","analysis_url":rest+"analysis","factors_url":rest+"factors",
             "species":values("species"),"analysis_type":values("analysis_type"),"sample_count":summary.get("number_of_samples"),
             "population_excerpt":next(iter(values("collection summary")),next(iter(values("study summary")),""))[:650],
             "population_url":url,"units":units,"license":values("license"),"gates":gates,"eligibility":eligibility,
             "resources":resources,"capabilities":capabilities,"ready":ready,"pending":pending,
             "factor_audit":factors,"matrix_audit":matrices,"fetch_log":logs,
-            "original_indicators":project(framework,rows,resources,matrices) if framework else []}
+            "original_indicators":[]}
+    if framework:
+        p["original_indicators"]=assess_presence(framework,records,p,list(rows.values()))
+        p["availability"]=totals(p["original_indicators"]);p["dimensions"]=dimensions(p["original_indicators"])
+    return p
 
 
 def inspect_study(sid,fetcher=None,do_matrices=True,framework=None):
@@ -204,12 +209,19 @@ def export(report,path):
             x=cc.cell(cc.max_row,5);x.hyperlink=s["study_url"];x.style="Hyperlink"
     if report.get("framework"):
         original=w.create_sheet("38 original indicators")
-        original.append(["Study ID","ID","Dimension","Original indicator","Evidence state","Further evaluation","Source URL","Evidence"])
+        original.append(["Study ID","ID","Dimension","Original indicator","Presence (1/0)","Reason for 0","Source URL","Evidence"])
         for study in report["studies"]:
             for item in study["original_indicators"]:
                 ev=item["evidence"][0] if item["evidence"] else {}
                 original.append([study["study_id"],item["id"],item["dimension"],item["name"],item["state"],"yes" if item["deferred"] else "",ev.get("url"),ev.get("quote")])
                 if ev.get("url"):c=original.cell(original.max_row,7);c.hyperlink=ev["url"];c.style="Hyperlink"
+    if report.get("framework") and report.get("version","").startswith("v1.3"):
+        from presence import add_matrix_sheet
+        add_matrix_sheet(w,report)
+        d=w.create_sheet("A-H dimensions");d.append(["Study ID","Dimension","Original name","1 Found","0 Not found","Total","Presence %"])
+        for study in report["studies"]:
+            for item in study["dimensions"]:
+                d.append([study["study_id"],item["id"],item["name"],item["counts"]["1"],item["counts"]["0"],item["total"],item["coverage"]])
     for sheet in w:
         for c in sheet[1]:c.fill=PatternFill("solid",fgColor="244A70");c.font=Font(color="FFFFFF",bold=True)
         sheet.freeze_panes="B2";sheet.auto_filter.ref=sheet.dimensions
@@ -245,7 +257,7 @@ def main():
             studies.append(s)
             print(s["study_id"],json.dumps({"eligibility":s["eligibility"],"processed":s["resources"]["processed"]["status"],"ready":s["ready"]},ensure_ascii=False),flush=True)
     report={"version":VERSION,"created_at":datetime.now(timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,3),"studies":studies,"framework":framework,
-            "limitations":["No scientific quality scoring","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery"]}
+            "limitations":["Binary information presence only: 1 found, 0 not found in this search; not scientific quality","No raw spectra accessed or downloaded","No full matrix or individual factor records saved","Only provided Study IDs screened; no global discovery"]}
     print("Saved",export(report,a.out),"seconds",report["elapsed_seconds"],flush=True)
 
 

@@ -13,8 +13,9 @@ from research import read_framework
 from v1_rules import RULES
 from v2_dimensions import apply_checks, dimension_summary
 from v22_evidence import linked_sources, refine
+from presence import assess_presence,totals,dimensions
 
-VERSION="v2.2-evidence-screening"
+VERSION="v2.3-presence-screening"
 ROOT=Path(__file__).resolve().parent
 # Operational availability questions, not replacements for original indicator names.
 CRITERIA={
@@ -271,10 +272,9 @@ def inspect(c,framework,required,do_matrices=True):
     gates["absolute"]="fail" if p["resources"]["absolute"]["status"]=="absent" else "unknown"
     p["gates"]=gates
     p["eligibility"]="out_of_scope" if any(gates[k]=="fail" for k in required) else "in_scope" if all(gates[k]=="pass" for k in required) else "review"
-    counts=Counter(x["status"] for x in p["original_indicators"])
-    known=counts["1"]+counts["0"]; applicable=len(framework)-counts["N/A"]
-    p["availability"]={"counts":dict(counts),"coverage":round(100*known/applicable,1) if applicable else None,"known_only":round(100*counts["1"]/known,1) if known else None}
-    p["dimensions"]=dimension_summary(p["original_indicators"])
+    p["original_indicators"]=assess_presence(framework,rr,p)
+    p["availability"]=totals(p["original_indicators"])
+    p["dimensions"]=dimensions(p["original_indicators"])
     p["seconds"]=round(time.monotonic()-start,2)
     return p
 
@@ -289,14 +289,16 @@ def run(query,sources,limit,required,explicit,framework,do_matrices=True,progres
             # Preserve failed candidate and an auditable error rather than silently dropping it.
             p=profile(c["id"],[],[],{}, {},[])
             p.update(title=c["title"],study_url=c["url"],summary_url=c["url"],analysis_url=c["url"],factors_url=c["url"],repository=c["repository"],discovery=c,verification_level="error",eligibility="review",gates={k:"unknown" for k in ("human","blood","lcms","ms2","absolute")},original_indicators=assess(framework,[],p),availability={"counts":{"Unknown":len(framework)},"coverage":0,"known_only":None},fetch_log=[{"url":c["url"],"status":"error","error":type(ex).__name__}],ready=[],capabilities=[],seconds=0)
-        p["dimensions"]=dimension_summary(p["original_indicators"])
+        if p["verification_level"]=="error":
+            p["original_indicators"]=assess_presence(framework,[],p)
+        p["availability"]=totals(p["original_indicators"]);p["dimensions"]=dimensions(p["original_indicators"])
         terms=query_terms(query);hits=relevant({**c,"title":p["title"],"description":c["description"]+" "+p.get("population_excerpt","")+" "+" ".join(p.get("units",[]))+" "+str(p["resources"]["matrix"].get("value") or "")},terms)
         p["discovery"]["matched_terms"]=hits
         p["query_match"]="full" if terms and len(hits)==len(terms) else "partial" if hits else "index_only" if c["metadata"].get("retrieval_query_verified") else "not_confirmed"
         progress("study",{"id":p["study_id"],"repository":p["repository"],"eligibility":p["eligibility"],"level":p["verification_level"]})
         return p
     with ThreadPoolExecutor(max_workers=3) as pool:studies=list(pool.map(one,candidates))
-    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Availability conditions are provisional and do not score scientific quality; A-H summarized independently, G deferred; no aggregate quality score","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval","Explicit cross-deposit and repository DOI links are enriched where available; article candidates are not automatic scores"]}
+    return {"version":VERSION,"query":query,"required":required,"limit_per_source":limit,"sources":logs,"framework":framework,"studies":studies,"elapsed_seconds":round(time.monotonic()-start,2),"created_at":datetime.now(timezone.utc).isoformat(),"limitations":["Bounded discovery, not exhaustive internet coverage","Exact accession/DOI deduplication only; no cohort identity merge","Binary presence only: 1 found, 0 not found in this run; G checks comparison inputs, not comparability; no quality score","Catalog-only entries remain leads until verified; no original spectra downloaded","Deep numeric checks currently Workbench only; other sources require additional adapters","Optional absolute quantitation gate is conservative: relative scale can fail, positive calibration evidence not yet automated","Text matching is lexical, not exhaustive semantic retrieval","Explicit cross-deposit and repository DOI links are enriched where available; article candidates are not automatic scores"]}
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--query",default="plasma metabolomics")

@@ -3,7 +3,7 @@ from dashboard_report import e, link, page
 
 MAP={"A2":("population",),"A3":("participants",),"A4":("followup",),"A5":("followup",),"B1":("matrix",),"B2":("sampling",),"C1":("instrument",),"C2":("column",),"C4":("ms1",),"C5":("ms2","fragmentation","raw_ms2"),"D1":("qc",),"D2":("blank",),"E1":("annotation",),"E4":("relative","absolute"),"F1":("raw_listing","raw_format","raw_access"),"F2":("factor","mapping","processed","relative"),"H1":("outcome",)}
 DEFER=set("A3 D1 D2 D3 D4 D5 D6 E2 E3 E5 F1 F3 G1 G2 G3 G4 G5 G6 H1 H2 H3".split())
-LABEL={"clue":"有线索","unknown":"未确认","deferred":"后续评价"}
+LABEL={"1":"1","0":"0","clue":"有线索","unknown":"未确认","deferred":"后续评价"}
 STATE={"reported":"已报告","verified":"已核查","absent":"明确无","unknown":"未知","not_applicable":"不适用"}
 ELIG={"in_scope":"符合初筛","out_of_scope":"范围之外","review":"待确认"}
 RESOURCE={"population":"人群信息","participants":"人数","matrix":"样本基质","sampling":"采样条件","followup":"随访/重复采样","instrument":"仪器","column":"色谱柱","ms1":"MS1 描述","ms2":"MS2 描述","fragmentation":"碎裂条件","raw_listing":"原始数据登记","raw_format":"原始格式","raw_access":"原始文件访问","raw_ms2":"实际MS2","mapping":"文件映射","factor":"分组元数据","processed":"数值表","relative":"相对信号","absolute":"绝对浓度","qc":"混合QC","blank":"空白","annotation":"鉴定线索","outcome":"结局测量"}
@@ -60,8 +60,15 @@ def render_compact(report,stem):
     ss=report["studies"]; fw=report["framework"]
     body='<style>.tabs{display:flex;gap:8px;border-bottom:1px solid #dce5e9;margin-top:20px}.tabs button{background:white;color:#506873;border-bottom:3px solid transparent;border-radius:7px 7px 0 0}.tabs button.active{color:#147c72;border-color:#147c72}.matrixbutton{background:none;padding:0}.matrixbutton:hover{outline:1px solid #147c72}.dim{background:#eaf2f3;font-weight:700}.titlecell{min-width:200px;max-width:280px}.titlecell .short{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.detailbtn{padding:4px 8px;background:white;color:#147c72;border:1px solid #dce5e9;font-size:12px}.detail-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.fact{background:#f5f9fa;padding:12px;border-radius:8px}.fact b{display:block}.matrix td:not(:nth-child(-n+2)){text-align:center}.matrix th{white-space:nowrap}.indicator-detail{border-bottom:1px solid #e5edef;padding:8px 0}.summary{font-size:13px}.elig-head{display:flex;align-items:center;justify-content:space-between}.elig-head h2{margin:0}.elig-chart{display:flex;align-items:center;gap:26px;flex-wrap:wrap;margin:12px 0}.elig-chart svg{width:154px;height:154px;flex:0 0 154px}.elig-legend-list{flex:1;min-width:230px;max-width:500px;display:grid;gap:6px}.elig-legend{display:grid;grid-template-columns:14px 1fr auto 65px;align-items:center;gap:12px;text-align:left;background:#fff;color:#344e59;border:1px solid #dce5e9;border-radius:8px;padding:10px}.elig-legend:hover,.elig-legend[aria-pressed=true]{border-color:#147c72;background:#f0f8f6}.elig-dot{width:11px;height:11px;border-radius:3px}.elig-legend small{text-align:right}.elig-rules{margin:8px 0}.elig-rules p{font-size:13px}</style>'
     metrics=[("数据集",len(ss)),("符合初筛",sum(s["eligibility"]=="in_scope" for s in ss)),("数值表已核查",sum(s["resources"]["processed"]["status"]=="verified" for s in ss)),("原始文件访问已验证",sum(s["resources"]["raw_access"]["status"]=="verified" for s in ss))]
-    body+='<section class="panel"><div class="grid">'+''.join(f'<div class="metric"><small>{e(k)}</small><strong>{v}</strong></div>' for k,v in metrics)+'</div><p class="muted">初筛范围：人体 / 血液 / LC-MS。资源线索不是质量评分；样本记录不是参与者人数。</p></section>'
+    body+='<section class="panel"><div class="grid">'+''.join(f'<div class="metric"><small>{e(k)}</small><strong>{v}</strong></div>' for k,v in metrics)+'</div><p class="muted">初筛范围：人体 / 血液 / LC-MS。38项指标仅统计信息存在性（1/0），不是质量评分；样本记录不是参与者人数。</p></section>'
     body+=eligibility_chart(ss)
+    if ss and all(s.get("availability") for s in ss):
+        body+='<section class="panel"><h2>38项信息找到情况</h2><p class="muted">只统计找到/未找到，不是质量得分。</p><table><thead><tr><th>数据集</th><th>1 / 0</th><th>找到比例</th></tr></thead><tbody>'
+        for s in ss:
+            a=s["availability"]
+            body+=f'<tr><td>{link(s["study_url"],s["study_id"])}</td><td>{a["found"]} / {a["counts"]["0"]}</td><td><div style="height:10px;background:#e6ebed;border-radius:5px;overflow:hidden"><div style="width:{a["coverage"]}%;height:100%;background:#328575"></div></div><small>{a["coverage"]}%</small></td></tr>'
+        body+='</tbody></table></section>'
+
     body+='<nav class="tabs"><button data-tab="overview" class="active">01 筛选总览</button><button data-tab="matrix">02 原始38项指标</button><button data-tab="detail">03 数据集详情</button></nav>'
     body+='<section class="panel tab" id="tab-overview"><h2>数据集清单</h2><div class="toolbar"><select id="scope-filter"><option value="">全部范围</option><option value="in_scope">符合初筛</option><option value="out_of_scope">范围之外</option><option value="review">待确认</option></select><select id="data-filter"><option value="">全部数值表</option><option value="verified">数值表已核查</option><option value="unknown">数值表未知</option></select><select id="ms2-filter"><option value="">全部MS2</option><option value="reported">MS2已报告</option><option value="unknown">MS2未确认</option></select><input id="screen-search" type="text" placeholder="搜索 ID / 名称 / 样本"><small id="screen-count"></small></div><div class="scroll"><table id="screen-table"><thead><tr><th>数据集 / 原始链接</th><th>样本 / 人数</th><th>平台 / 格式</th><th>定量类型</th><th>MS2描述</th><th>当前可处理</th><th>筛选状态</th></tr></thead><tbody>'
     for s in ss:
@@ -73,7 +80,7 @@ def render_compact(report,stem):
         quant="相对信号" if r["relative"]["status"]=="reported" else "绝对定量待核" if s["units"] else "未知"
         body+=f'<tr data-eligibility="{e(eligibility)}" data-processed="{e(r["processed"]["status"])}" data-ms2="{e(r["ms2"]["status"])}"><td class="titlecell"><b>{link(s["study_url"],sid+" ↗")}</b><div class="short">{e(s["title"])}</div><button class="detailbtn" data-target="{e(sid)}">查看详情</button></td><td>{e(r["matrix"].get("value") or "未知")}<br><small>记录 {e(s.get("sample_count") or "未知")}<br>人数 {e(r["participants"].get("value") or "未知")}</small></td><td>{e(" / ".join(s["analysis_type"]) or "未知")}<br><small>{e(r["raw_format"].get("value") or "原始格式未知")}</small></td><td>{e(quant)}<br><small>{e(" / ".join(s["units"]))}</small></td><td>{badge(STATE[r["ms2"]["status"]],"yes" if r["ms2"]["status"]=="reported" else "unknown")}</td><td>{e(ready)}<br><small>原始文件未验证</small></td><td>{badge(ELIG[eligibility],"yes" if eligibility=="in_scope" else "no" if eligibility=="out_of_scope" else "unknown")}{("<br><small>"+e(gate_notes)+"</small>") if gate_notes else ""}</td></tr>'
     body+='</tbody></table></div><p class="muted">数值统计只适用于已探测的分析项目。点击编号访问数据库，点击详情看证据。</p></section>'
-    body+='<section class="panel tab" id="tab-matrix" hidden><h2>原始指标对比</h2><div class="toolbar"><select id="dimension-filter"><option value="">全部8个维度</option>'+''.join(f'<option value="{e(dim)}">{e(dim)}</option>' for dim in dict.fromkeys(p["dimension"] for p in fw))+'</select><small>有线索 ≠ 满足；未确认 ≠ 无；后续评价 ≠ 不合格。</small></div><div class="scroll"><table class="matrix" id="indicator-matrix"><thead><tr><th>ID</th><th>原始指标</th>'+''.join('<th>'+link(s["study_url"],s["study_id"])+'</th>' for s in ss)+'</tr></thead><tbody>'
+    body+='<section class="panel tab" id="tab-matrix" hidden><h2>原始38项指标 · 信息存在性</h2><div class="toolbar"><select id="dimension-filter"><option value="">全部8个维度</option>'+''.join(f'<option value="{e(dim)}">{e(dim)}</option>' for dim in dict.fromkeys(p["dimension"] for p in fw))+'</select><small>1 = 找到对应信息；0 = 本次未找到（含不适用/未核实）。不是质量评分。</small></div><div class="scroll"><table class="matrix" id="indicator-matrix"><thead><tr><th>ID</th><th>原始指标</th>'+''.join('<th>'+link(s["study_url"],s["study_id"])+'</th>' for s in ss)+'</tr></thead><tbody>'
     maps=[{x["id"]:x for x in s["original_indicators"]} for s in ss];prev=None
     for p in fw:
         dim=p["dimension"]; ident=p["id"]
@@ -82,9 +89,9 @@ def render_compact(report,stem):
         body+=f'<tr data-dimension="{e(dim)}" data-original="{e(ident)}"><td>{e(ident)}</td><td>{e(p["question"])}</td>'
         for s,m in zip(ss,maps):
             item=m[ident]
-            body+=f'<td><button class="matrixbutton" data-target="{e(s["study_id"])}" data-indicator="{e(ident)}">{badge(LABEL[item["state"]],"yes" if item["state"]=="clue" else "unknown")}</button></td>'
+            body+=f'<td><button class="matrixbutton" data-target="{e(s["study_id"])}" data-indicator="{e(ident)}">{badge(LABEL[item["state"]],"yes" if item["state"] in ("clue","1") else "unknown")}</button></td>'
         body+='</tr>'
-    body+='</tbody></table></div><p class="muted">G维度跨队列整合标准待定，不产生适配性得分。点击单元格查看对应证据。</p></section>'
+    body+='</tbody></table></div><p class="muted">G维度仅统计后续比较基础信息，不评价可比性。点击单元格查看对应证据。</p></section>'
     body+='<section class="panel tab" id="tab-detail" hidden><h2>数据集详情</h2><div class="toolbar"><select id="detail-study">'+''.join(f'<option value="{e(s["study_id"])}">{e(s["study_id"]+" — "+s["title"])}</option>' for s in ss)+'</select></div>'
     for i,s in enumerate(ss):
         sid=s["study_id"];r=s["resources"]
@@ -92,8 +99,11 @@ def render_compact(report,stem):
         for key in ("participants","matrix","instrument","raw_listing","raw_format","processed","mapping","raw_access","raw_ms2"):
             body+=f'<div class="fact"><small>{e(RESOURCE[key])}</small><b>{e(r[key].get("value") or STATE[r[key]["status"]])}</b></div>'
         body+='</div><h3>当前处理能力</h3><table><tbody>'+''.join(f'<tr><td>{e(x["name"])}</td><td>{e({"ready":"当前可做","unknown":"待核实","blocked":"当前数据不适用"}[x["state"]])}</td><td>{e(x["reason"])}</td></tr>' for x in s["capabilities"])+'</tbody></table><h3>38项指标 · 证据</h3>'
+        if s.get("availability"):
+            a=s["availability"];body+=f'<p><b>找到 {a["found"]}/{a["total"]} 项 · {a["coverage"]}%</b>；未找到 {a["counts"]["0"]} 项。</p>'
         for x in s["original_indicators"]:
             body+=f'<details class="indicator-detail" data-indicator-detail="{e(x["id"])}"><summary>{e(x["id"]+" "+x["name"]+" · "+LABEL[x["state"]])}</summary><p class="muted">{e(x["reason"])}'+(" 后续需进一步评价。" if x["deferred"] and x["state"]=="clue" else "")+'</p>'
+            if x.get("criterion"):body+=f'<p>检查：{e(x["criterion"])}</p>'
             for f in x["facts"]:body+=f'<p>{e(f["name"])} · {e(f["status"])} {e(f.get("value"))}</p>'
             for ev in x["evidence"]:body+='<p>'+link(ev.get("url"),"查看证据来源 ↗")+' <small>'+e(ev.get("field"))+'</small></p><blockquote>'+e(ev.get("quote"))+'</blockquote><small>'+e(ev.get("scope"))+'</small>'
             body+='</details>'

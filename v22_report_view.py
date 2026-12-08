@@ -30,13 +30,14 @@ def report_view(r,stem):
         platform=" / ".join(s.get("analysis_type",[])) or "平台未知"
         matrix=rr["matrix"].get("value") or "基质未知"
         readiness="数值统计已验证" if rr["processed"]["status"]=="verified" else "研究元数据已读取" if s["verification_level"]=="primary_metadata" else "候选记录"
-        body+=f'<tr data-eligibility="{e(el)}" data-repo="{e(s["repository"])}" data-processed="{e(rr["processed"]["status"])}" data-ms2="{e(s["gates"]["ms2"])}"><td class="studytitle"><b>{link(s["study_url"],s["study_id"])}</b> <small>{e(repo)}</small><div class="truncate">{e(s["title"])}</div><button class="secondary-link" data-target="{j}">详情</button></td><td>{e(matrix)}<br><small>{e(platform)} · 记录 {e(s.get("sample_count") or "未知")}</small></td><td><b>{e(readiness)}</b><br><small>{e(qtype(s))} · MS2 {e({"pass":"有描述","fail":"未通过","unknown":"待核"}[s["gates"]["ms2"]])}'+(' · 受控目录' if s.get("access_type")=="controlled_catalog" else '')+f'</small></td><td>{tag(ELIG[el],"yes" if el=="in_scope" else "no" if el=="out_of_scope" else "unknown")}<br><small>{e(reasons)}</small></td></tr>'
+        a=s.get("availability",{});presence_note=f' · 信息 {a["found"]}/{a["total"]}' if "found" in a else ""
+        body+=f'<tr data-eligibility="{e(el)}" data-repo="{e(s["repository"])}" data-processed="{e(rr["processed"]["status"])}" data-ms2="{e(s["gates"]["ms2"])}"><td class="studytitle"><b>{link(s["study_url"],s["study_id"])}</b> <small>{e(repo)}</small><div class="truncate">{e(s["title"])}</div><button class="secondary-link" data-target="{j}">详情</button></td><td>{e(matrix)}<br><small>{e(platform)} · 记录 {e(s.get("sample_count") or "未知")}</small></td><td><b>{e(readiness)}</b><br><small>{e(presence_note)}</small><br><small>{e(qtype(s))} · MS2 {e({"pass":"有描述","fail":"未通过","unknown":"待核"}[s["gates"]["ms2"]])}'+(' · 受控目录' if s.get("access_type")=="controlled_catalog" else '')+f'</small></td><td>{tag(ELIG[el],"yes" if el=="in_scope" else "no" if el=="out_of_scope" else "unknown")}<br><small>{e(reasons)}</small></td></tr>'
     body+='</tbody></table></div><p class="subtle">初筛仅判断本次必要条件；通过不等于质量达标。样本记录不等于参与者人数。</p><details class="audit"><summary>来源覆盖、检索限制与运行记录</summary><p>每来源最多 '+e(r["limit_per_source"])+' 条候选，按编号去重，不代表穷尽搜索。</p>'
     mx=max([x.get("selected",0) for x in logs]+[1])
     for x in logs:
         body+=f'<div class="source-row"><span>{e(SOURCES[x["source"]][0])}<br><small>{e(x["status"])}</small></span><div class="source-track"><span style="width:{100*x.get("selected",0)/mx:.1f}%"></span></div><b>{x.get("selected",0)}</b></div><small>{link(x.get("url"),"检索接口")} · 返回 {e(x.get("reported_hits","未知"))} · {e(x.get("reason",""))}</small>'
     body+='<p>耗时 '+e(r["elapsed_seconds"])+' 秒。</p>'+''.join('<p class="subtle">'+e(x)+'</p>' for x in r["limitations"])+'</details></section>'
-    body+='<section class="panel tab" id="tab-matrix" hidden><h2>分维度对比</h2><p class="subtle">一次查看一个维度；1/0为本阶段明示条件的确认，不是质量分。</p><div class="dimnav" id="compare-dims">'
+    body+='<section class="panel tab" id="tab-matrix" hidden><h2>分维度对比</h2><p class="subtle">一次查看一个维度；1 = 找到对应信息；0 = 本次未找到（含未确认/不适用），不是质量分。</p><div class="dimnav" id="compare-dims">'
     groups2=list(dict.fromkeys(f["id"][0] for f in fw))
     names={f["id"][0]:f["dimension"] for f in fw}
     for k in groups2:body+=f'<button data-compare="{k}" class="{"active" if k==groups2[0] else ""}" title="{e(names[k])}">{e(k)}<small>{e(names[k])}</small></button>'
@@ -44,9 +45,9 @@ def report_view(r,stem):
     maps=[{x["id"]:x for x in s["original_indicators"]} for s in ss]
     for k in groups2:
         body+=f'<div data-dim-pane="{k}" {"hidden" if k!=groups2[0] else ""}><h3>{e(names[k])}</h3><div class="scroll matrixview"><table class="matrix"><thead><tr><th>原始指标</th>'+''.join('<th>'+link(s["study_url"],s["study_id"])+'</th>' for s in ss)+'</tr></thead><tbody>'
-        body+='<tr><td><b>已确认 / 适用</b></td>'
+        body+='<tr><td><b>找到 / 总项数</b></td>'
         for j,s in enumerate(ss):
-            d=next(x for x in dims(s) if x["id"]==k);label="待定" if k=="G" else f'{d["known"]}/{d["applicable"]}'
+            d=next(x for x in dims(s) if x["id"]==k);label=f'{d["known"]}/{d["applicable"]}' if d.get("assessment")=="presence" or k!="G" else "待定"
             body+=f'<td><button class="dimcell" data-dim-target="{j}" data-dim="{k}">{e(label)}{dim_bar(d)}</button></td>'
         body+='</tr>'
         for f in fw:
@@ -55,7 +56,7 @@ def report_view(r,stem):
             for j,m in enumerate(maps):body+=f'<td><button class="cell" data-target="{j}" data-indicator="{i}">{state(m[i]["status"])}</button></td>'
             body+='</tr>'
         body+='</tbody></table></div></div>'
-    body+='<p class="subtle">1 已确认 · 0 明确无 · Unknown 未确认 · N/A 不适用；G维度整合标准待定。点击指标查看证据。</p></section>'
+    body+='<p class="subtle">1 找到 · 0 本次未找到；G只检查比较基础信息，不评价可比性。点击指标查看证据。</p></section>'
     body+='<section class="panel tab" id="tab-detail" hidden><h2>数据集详细报告</h2><select id="detail-study">'+''.join(f'<option value="{j}">{e(s["study_id"]+" — "+s["title"])}</option>' for j,s in enumerate(ss))+'</select>'
     for j,s in enumerate(ss):
         rr=s["resources"]
@@ -66,9 +67,12 @@ def report_view(r,stem):
         for x in s["capabilities"]:body+='<p><b>'+e(x["name"])+'</b> · '+e(x["state"])+' · '+e(x["reason"])+'</p>'
         for k,v in rr.items():
             body+=f'<details><summary>{e(RESOURCE_NAMES.get(k,k))} · {e(v["status"])} {e(v.get("value") or "")}</summary><p>{e(v.get("reason"))}</p>{detail_evidence(v.get("evidence",[]))}</details>'
-        body+='</details><h3>原始指标 · 选择维度</h3><div class="dimnav">'
+        body+='</details><h3>原始指标 · 选择维度</h3>'
+        if "found" in s.get("availability",{}):
+            a=s["availability"];body+=f'<p>找到 {a["found"]}/{a["total"]} 项 · {a["coverage"]}%；未找到 {a["counts"]["0"]} 项。</p>'
+        body+='<div class="dimnav">'
         for d in dims(s):
-            k=d["id"];label="待定" if k=="G" else f'{d["known"]}/{d["applicable"]}'
+            k=d["id"];label=f'{d["known"]}/{d["applicable"]}' if d.get("assessment")=="presence" or k!="G" else "待定"
             body+=f'<button data-local-dim="{k}" class="{"active" if k=="A" else ""}">{e(k+" "+d["short"])}<small>{e(label)}</small>{dim_bar(d)}</button>'
         body+='</div>'
         for d in dims(s):
@@ -90,7 +94,7 @@ def report_view(r,stem):
             if m.get("status")=="computed":body+=f'<p class="subtle">{e(m.get("rows"))}×{e(m.get("features"))} · 显式缺失率 {e(m.get("missing_percent"))}% · 零值比例 {e(m.get("zero_percent"))}% · QC RSD {e(m.get("qc_median_rsd_percent") if m.get("qc_median_rsd_percent") is not None else "未知")} · {e(m.get("scope"))}</p>'
         for x in s["fetch_log"]:body+='<p>'+link(x.get("url"),"核查接口")+' · '+e(x.get("status"))+' '+e(x.get("reason") or x.get("scope"))+'</p>'
         body+='</details></article>'
-    body+='</section><section class="panel reportfooter"><span class="subtle">AutoResearch V2.2 · 不生成跨维度总分</span><div>'+''.join(f'<a href="{e(stem+ext)}" download>{name}</a>' for ext,name in [(".xlsx","Excel"),(".csv","CSV"),(".json","JSON")])+'<button id="print-report" class="secondary-link">打印</button></div></section></div>'
+    body+='</section><section class="panel reportfooter"><span class="subtle">AutoResearch · 信息存在性筛选，不生成质量分</span><div>'+''.join(f'<a href="{e(stem+ext)}" download>{name}</a>' for ext,name in [(".xlsx","Excel"),(".csv","CSV"),(".json","JSON")])+'<button id="print-report" class="secondary-link">打印</button></div></section></div>'
     js="""
 const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)], detail=q('#detail-study');
 function showTab(n){all('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===n));all('.tab').forEach(x=>x.hidden=x.id!=='tab-'+n)}
@@ -107,4 +111,4 @@ function filter(){const v=id=>q('#'+id).value,a=v('scope-filter'),b=v('repo-filt
 all('[data-elig-filter]').forEach(b=>b.onclick=()=>{q('#scope-filter').value=b.dataset.eligFilter;['repo-filter','data-filter','ms2-filter','screen-search'].forEach(id=>q('#'+id).value='');showTab('overview');filter()});
 q('#print-report').onclick=()=>window.print();filter();showStudy();
 """
-    return page("AutoResearch V2.2",body,js,"<p>跨库发现与资源筛选</p>")
+    return page("AutoResearch "+e(r["version"]),body,js,"<p>跨库发现与资源筛选</p>")

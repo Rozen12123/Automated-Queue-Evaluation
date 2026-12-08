@@ -41,8 +41,8 @@ def report_files():
         if not re.fullmatch(r"[A-Za-z0-9_-]+",p.stem):continue
         try:
             r=json.loads(p.read_text(encoding="utf8"))
-            if not str(r.get("version","")).startswith(("v1.0","v1.1","v1.2")) or not r.get("studies"):continue
-            if (not p.with_suffix(".html").exists() or not p.with_suffix(".csv").exists()) and not str(r.get("version","")).startswith("v1.2"):generate(p)
+            if not str(r.get("version","")).startswith(("v1.0","v1.1","v1.2","v1.3")) or not r.get("studies"):continue
+            if (not p.with_suffix(".html").exists() or not p.with_suffix(".csv").exists()) and not str(r.get("version","")).startswith(("v1.2","v1.3")):generate(p)
             if not p.with_suffix(".html").exists():continue
             found.append((p.stem,r.get("created_at"),len(r["studies"]),r.get("version","")))
         except (OSError,ValueError,KeyError,TypeError,AttributeError):continue
@@ -85,10 +85,10 @@ def home():
     links=''.join(f'<tr><td>{e(stem)}</td><td>{e(date)}</td><td>{n}</td><td>{e(version)}</td><td><a href="/reports/{e(stem)}.html">打开评价报告 ↗</a></td></tr>' for stem,date,n,version in old) or '<tr><td colspan="5">暂无报告</td></tr>'
     body=f"""
 <section class="panel"><h2>新建在线评价</h2><p class="muted">只需要输入 Metabolomics Workbench 的 Study ID，程序自动访问在线资料。无需手动下载研究文件。</p>
-<form id="job-form"><label for="studies">研究编号（以逗号、空格或换行分隔）</label><div class="toolbar"><input id="studies" type="text" value="ST002773, ST001430, ST002351, ST002331, ST000763, ST002081" required><label for="mode">运行模式</label><select id="mode"><option value="screening" selected>快速资源筛选（推荐）</option><option value="evaluation">详细指标评价</option></select><label for="calls">详细评价 Qwen 调用次数</label><select id="calls"><option value="0">0 · 仅规则</option><option value="1">1</option><option value="2" selected>2 · 默认</option><option value="4">4</option><option value="10">10</option></select><button id="start">开始评价</button></div></form>
-<div class="toolbar"><button class="secondary" id="demo">加载六个示例</button><a href="https://www.metabolomicsworkbench.org/" target="_blank" rel="noopener noreferrer">前往 Workbench 查找研究 ↗</a></div><p class="note">默认快速筛选展示数据集画像、资源存在性、访问入口和当前可执行处理，不调用大模型、不评价质量。详细评价模式保留原来的38项指标。</p></section>
+<form id="job-form"><label for="studies">研究编号（以逗号、空格或换行分隔）</label><div class="toolbar"><input id="studies" type="text" value="ST002773, ST001430, ST002351, ST002331, ST000763, ST002081" required><label for="mode">运行模式</label><select id="mode"><option value="screening" selected>38项信息存在性筛选（1/0）</option><option value="evaluation">旧版详细评价（可选）</option></select><label for="calls">详细评价 Qwen 调用次数</label><select id="calls"><option value="0">0 · 仅规则</option><option value="1">1</option><option value="2" selected>2 · 默认</option><option value="4">4</option><option value="10">10</option></select><button id="start">开始评价</button></div></form>
+<div class="toolbar"><button class="secondary" id="demo">加载六个示例</button><a href="https://www.metabolomicsworkbench.org/" target="_blank" rel="noopener noreferrer">前往 Workbench 查找研究 ↗</a></div><p class="note">默认筛选：38项指标找到对应信息记1，本次未找到记0；不评价质量、不调用大模型。旧版详细评价仅供历史对照。</p></section>
 <section class="panel"><h2>运行状态</h2><p id="state" aria-live="polite">尚未开始</p><progress id="progress" value="0" max="1"></progress><pre id="log" hidden></pre><div class="toolbar"><a id="result" class="btn" hidden>查看本次完整评价报告 ↗</a><button id="refresh" class="secondary" type="button">刷新历史报告</button></div></section>
-<section class="panel"><h2>历史评价报告</h2><div class="scroll"><table><thead><tr><th>报告文件</th><th>创建时间（UTC）</th><th>研究数</th><th>报告类型</th><th>操作</th></tr></thead><tbody>{links}</tbody></table></div><p class="muted">报告包含图表、逐项评分、可点击证据、原始数据来源及 HTML / CSV / JSON / Excel 本地文件。</p></section>
+<section class="panel"><h2>历史评价报告</h2><div class="scroll"><table><thead><tr><th>报告文件</th><th>创建时间（UTC）</th><th>研究数</th><th>报告类型</th><th>操作</th></tr></thead><tbody>{links}</tbody></table></div><p class="muted">报告包含图表、逐项信息状态、可点击证据、原始数据来源及 HTML / CSV / JSON / Excel 本地文件。</p></section>
 """
     script="""
 const token=TOKEN_PLACEHOLDER;const mode=document.getElementById("mode"),calls=document.getElementById("calls");function toggleCalls(){calls.disabled=mode.value==="screening";}mode.addEventListener("change",toggleCalls);toggleCalls();const form=document.getElementById('job-form'), start=document.getElementById('start'), state=document.getElementById('state'), progress=document.getElementById('progress'), log=document.getElementById('log'), result=document.getElementById('result');
@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             # Serve only outputs that belong to a verified V1 JSON report.
             try:
                 report=json.loads(file.with_suffix(".json").read_text(encoding="utf8"))
-                if not str(report.get("version","")).startswith(("v1.0","v1.1","v1.2")):raise ValueError("Not V1")
+                if not str(report.get("version","")).startswith(("v1.0","v1.1","v1.2","v1.3")):raise ValueError("Not V1")
                 if not file.is_file():raise FileNotFoundError()
                 mime={".html":"text/html; charset=utf-8",".csv":"text/csv; charset=utf-8",".json":"application/json; charset=utf-8",".xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[file.suffix]
                 self.send_bytes(200,file.read_bytes(),mime,None if file.suffix==".html" else filename)
