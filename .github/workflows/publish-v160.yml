@@ -1,0 +1,24 @@
+name: Publish AutoResearch V1.6.0
+on:
+  push:
+    branches:
+      - release-v1.6.0
+    paths:
+      - .github/workflows/publish-v160.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the verified source snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v1.6.0 --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release view v1.6.0 --repo "$GH_REPO" --json url,tagName,isDraft,targetCommitish
+          else
+            gh release create v1.6.0 --repo "$GH_REPO" --target c41a00b5966a6e61a4094e884ba74b6aeddae823 --title "AutoResearch V1.6.0 — LC-MS entry requirement" --notes "Basic screening requires identified study object and specimen matrix and an explicitly reported LC-MS platform. All 38 original indicators remain binary regardless of eligibility. Seven live datasets tested: six pass, one non-LC-MS fails; 152/266 indicators found. ST002151: 34/38. 63 repository tests and 46 standalone V1 tests passed. No scientific quality scoring or actual raw-file verification. Private original framework and reports remain local. See docs/v160_lcms.md."
+          fi
